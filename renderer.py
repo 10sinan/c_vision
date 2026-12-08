@@ -32,6 +32,7 @@ from OpenGL.GL import (
     GL_ONE, GL_TRIANGLE_FAN, glNormal3f,
     GL_LIGHT1, GL_LIGHT_MODEL_AMBIENT, glLightModelfv, GL_SPECULAR, GL_FOG, GL_FOG_MODE, GL_LINEAR,
     GL_FOG_START, GL_FOG_END, GL_FOG_COLOR, glFogi, glFogf, glFogfv, glGetIntegerv, GL_VIEWPORT,
+    glDrawArrays, GL_QUADS,
 )
 
 from model_loader import load_model, model_bounds
@@ -106,6 +107,27 @@ def _draw_cube(center, size):
     for a, b in edges:
         _line(v[a], v[b])
     glEnd()
+
+
+def _draw_arrays(mode, verts, colors, uvs=None):
+    """
+    Köşe dizilerini tek bir glDrawArrays çağrısıyla çizer (glBegin/glVertex döngüsü yerine: Python'dan
+    her köşe için ayrı GL çağrısı yapmak efektlerde kare başına milisaniyeler harcıyordu).
+    verts (N,3), colors (N,4), uvs (N,2) | None.
+    """
+    verts = np.ascontiguousarray(verts, np.float32)
+    colors = np.ascontiguousarray(colors, np.float32)
+    states = (GL_VERTEX_ARRAY, GL_COLOR_ARRAY) + ((GL_TEXTURE_COORD_ARRAY,) if uvs is not None else ())
+    for state in states:
+        glEnableClientState(state)
+    glVertexPointer(3, GL_FLOAT, 0, verts)
+    glColorPointer(4, GL_FLOAT, 0, colors)
+    if uvs is not None:
+        uvs = np.ascontiguousarray(uvs, np.float32)
+        glTexCoordPointer(2, GL_FLOAT, 0, uvs)
+    glDrawArrays(mode, 0, len(verts))
+    for state in states:
+        glDisableClientState(state)
 
 
 def _upload_texture(image):
@@ -480,13 +502,13 @@ class Renderer:
             glDepthMask(GL_FALSE)                        # yarı saydam: derinlik yazmaz
             self._draw_sprites(self.fx.dust_positions(), 0.07, (1.0, 0.95, 0.7, 0.6))
             glDepthMask(_GL_TRUE)
-        for i in range(n_leaf):
-            verts, color = self.fx.leaf_quad(i)
-            glColor4f(*color, 1.0)
-            glBegin(GL_TRIANGLE_FAN)
-            for v in verts:
-                glVertex3f(*v)
-            glEnd()
+        if n_leaf:
+            verts, colors = self.fx.leaf_quads()
+            # Her elmas iki üçgen (0,1,2) + (0,2,3): eski GL_TRIANGLE_FAN çizimiyle aynı, ama tek çağrıda
+            tris = verts[:, (0, 1, 2, 0, 2, 3), :].reshape(-1, 3)
+            rgba = np.ones((n_leaf, 4), np.float32)
+            rgba[:, :3] = colors
+            _draw_arrays(GL_TRIANGLES, tris, np.repeat(rgba, 6, axis=0))
         glDisable(GL_DEPTH_TEST)
 
     def _sprite_texture(self, soft):
@@ -515,24 +537,15 @@ class Renderer:
         GL_POINT_SMOOTH kullanılmaz: bu makinedeki sürücüde (radeonsi) yumuşak noktalar hiç çizilmiyor.
         rgba: tek renk (4,) ya da parçacık başına (N, 4).
         """
-        from OpenGL.GL import (glEnableClientState, glDisableClientState, glVertexPointer, glTexCoordPointer,
-                               glColorPointer, glDrawArrays, GL_QUADS)
         n = len(positions)
         corners = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], np.float32)
         verts = np.repeat(np.asarray(positions, np.float32), 4, axis=0)
         verts[:, :2] += np.tile(corners, (n, 1)) * radius_cm
-        uvs = np.ascontiguousarray(np.tile((corners + 1) / 2, (n, 1)))
-        colors = np.ascontiguousarray(np.repeat(np.broadcast_to(np.asarray(rgba, np.float32), (n, 4)), 4, axis=0))
+        uvs = np.tile((corners + 1) / 2, (n, 1))
+        colors = np.repeat(np.broadcast_to(np.asarray(rgba, np.float32), (n, 4)), 4, axis=0)
         glEnable(GL_TEXTURE_2D)
         glBindTexture(GL_TEXTURE_2D, self._sprite_texture(soft))
-        for state in (GL_VERTEX_ARRAY, GL_TEXTURE_COORD_ARRAY, GL_COLOR_ARRAY):
-            glEnableClientState(state)
-        glVertexPointer(3, GL_FLOAT, 0, verts)
-        glTexCoordPointer(2, GL_FLOAT, 0, uvs)
-        glColorPointer(4, GL_FLOAT, 0, colors)
-        glDrawArrays(GL_QUADS, 0, 4 * n)
-        for state in (GL_VERTEX_ARRAY, GL_TEXTURE_COORD_ARRAY, GL_COLOR_ARRAY):
-            glDisableClientState(state)
+        _draw_arrays(GL_QUADS, verts, colors, uvs)
         glDisable(GL_TEXTURE_2D)
 
     def _draw_weather(self):
@@ -545,13 +558,10 @@ class Renderer:
         glDepthMask(GL_FALSE)
         if len(rain):
             glLineWidth(1.2)
-            glBegin(GL_LINES)
-            for head, tail in rain:
-                glColor4f(0.75, 0.85, 1.0, 0.55)
-                glVertex3f(*head)
-                glColor4f(0.75, 0.85, 1.0, 0.0)          # kuyruk saydamlaşır
-                glVertex3f(*tail)
-            glEnd()
+            colors = np.empty((len(rain), 2, 4), np.float32)
+            colors[:] = (0.75, 0.85, 1.0, 0.0)
+            colors[:, 0, 3] = 0.55                       # baş görünür, kuyruk saydamlaşır
+            _draw_arrays(GL_LINES, rain.reshape(-1, 3), colors.reshape(-1, 4))
             glLineWidth(1.8)
         if len(snow):
             self._draw_sprites(snow, 0.13, (1.0, 1.0, 1.0, 0.9))

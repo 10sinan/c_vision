@@ -39,12 +39,15 @@ def _wrap(x, half):
     return np.mod(x + half, 2.0 * half) - half
 
 
-def _rotation(rx, ry, rz):
-    """Euler açılarından (radyan) 3x3 döndürme matrisi (Rz @ Ry @ Rx)."""
-    cx, sx, cy, sy, cz, sz = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
-    Rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
-    Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
-    Rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+def _rotations(angles):
+    """Euler açılarından (radyan, (N, 3)) N tane 3x3 döndürme matrisi (Rz @ Ry @ Rx), tek seferde."""
+    angles = np.asarray(angles, dtype=float).reshape(-1, 3)
+    c, s = np.cos(angles), np.sin(angles)
+    n = len(angles)
+    one, zero = np.ones(n), np.zeros(n)
+    Rx = np.stack([one, zero, zero, zero, c[:, 0], -s[:, 0], zero, s[:, 0], c[:, 0]], axis=1).reshape(n, 3, 3)
+    Ry = np.stack([c[:, 1], zero, s[:, 1], zero, one, zero, -s[:, 1], zero, c[:, 1]], axis=1).reshape(n, 3, 3)
+    Rz = np.stack([c[:, 2], -s[:, 2], zero, s[:, 2], c[:, 2], zero, zero, zero, one], axis=1).reshape(n, 3, 3)
     return Rz @ Ry @ Rx
 
 
@@ -209,15 +212,22 @@ class Effects:
         return pos, np.clip(pulse, 0.0, 1.0) ** 2      # yarı zamanda sönük, arada yumuşak parlama
 
     # ------------------------------------------------------------------ şekiller
+    LEAF_SHAPE = np.array([(0, 1, 0), (-0.45, 0, 0), (0, -1, 0), (0.45, 0, 0)], dtype=float)   # elmas, boyut 1
+
+    def leaf_quads(self):
+        """
+        Tüm yapraklar tek seferde (her karede bir kez çağrılır).
+        :return: (köşeler (M,4,3) dünya koordinatı, renkler (M,3)) — elmas biçimi, ışığa göre gölgelenmiş.
+        """
+        ang = self._leaf_rot0 + self._leaf_rot_v * self.t
+        R = _rotations(ang)
+        base = self.LEAF_SHAPE[None, :, :] * self._leaf_size[:, None, None]
+        verts = base @ R.transpose(0, 2, 1) + self.leaf_positions()[:, None, :]
+        normal = R[:, :, 2]                                   # R @ (0, 0, 1)
+        shade = 0.45 + 0.55 * np.abs(normal @ LIGHT_DIR)
+        return verts, LEAF_COLORS[self._leaf_color] * shade[:, None]
+
     def leaf_quad(self, i):
-        """
-        :return: (köşeler (4,3) dünya koordinatı, renk (3,)) — yaprak elmas biçimi, ışığa göre gölgelenmiş.
-        """
-        s = self._leaf_size[i]
-        base = np.array([(0, s, 0), (-0.45 * s, 0, 0), (0, -s, 0), (0.45 * s, 0, 0)], dtype=float)
-        ang = self._leaf_rot0[i] + self._leaf_rot_v[i] * self.t
-        R = _rotation(*ang)
-        verts = base @ R.T + self.leaf_positions()[i]
-        normal = R @ np.array([0.0, 0.0, 1.0])
-        shade = 0.45 + 0.55 * abs(float(normal @ LIGHT_DIR))
-        return verts, LEAF_COLORS[self._leaf_color[i]] * shade
+        """:return: (köşeler (4,3), renk (3,)) — tek yaprak (testler için; çizim leaf_quads kullanır)."""
+        verts, colors = self.leaf_quads()
+        return verts[i], colors[i]

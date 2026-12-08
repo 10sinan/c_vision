@@ -156,6 +156,34 @@ class ShapeTest(unittest.TestCase):
             self.assertAlmostEqual(length, 2 * fx._leaf_size[0], places=6)
             self.assertTrue(((color >= 0) & (color <= 1)).all())
 
+    def test_batched_leaves_match_single_leaf_formula(self):
+        """leaf_quads (tek seferde) eski yaprak-yaprak hesapla aynı sonucu vermeli."""
+        def rotation(rx, ry, rz):
+            cx, sx, cy, sy, cz, sz = np.cos(rx), np.sin(rx), np.cos(ry), np.sin(ry), np.cos(rz), np.sin(rz)
+            Rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+            Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+            Rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+            return Rz @ Ry @ Rx
+
+        fx = E.Effects(W, H, density=2.0)
+        for t in (0.0, 2.7, 41.3):
+            fx.t = t
+            verts, colors = fx.leaf_quads()
+            pos = fx.leaf_positions()
+            for i in range(len(pos)):
+                s = fx._leaf_size[i]
+                base = np.array([(0, s, 0), (-0.45 * s, 0, 0), (0, -s, 0), (0.45 * s, 0, 0)])
+                R = rotation(*(fx._leaf_rot0[i] + fx._leaf_rot_v[i] * t))
+                shade = 0.45 + 0.55 * abs(float((R @ [0.0, 0.0, 1.0]) @ E.LIGHT_DIR))
+                self.assertTrue(np.allclose(verts[i], base @ R.T + pos[i]))
+                self.assertTrue(np.allclose(colors[i], E.LEAF_COLORS[fx._leaf_color[i]] * shade))
+
+    def test_no_leaves_gives_empty_arrays(self):
+        fx = E.Effects(W, H, density=0.0)
+        verts, colors = fx.leaf_quads()
+        self.assertEqual(verts.shape, (0, 4, 3))
+        self.assertEqual(colors.shape, (0, 3))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -79,6 +79,7 @@ NEUTRAL_Z_CM = 60.0
 FACE_LOST_TIMEOUT_S = 1.0     # bu süreden sonra merkeze dönüş başlar
 RETURN_TAU_S = 0.55           # merkeze dönüş zaman sabiti (kare hızından bağımsız)
 REACQUIRE_BLEND_S = 0.25      # yüz geri gelince eski konumdan yenisine yumuşak geçiş süresi
+HUD_INTERVAL_S = 0.25         # pencere başlığındaki FPS/poz bilgisi bu aralıkla yenilenir
 
 
 def main():
@@ -179,6 +180,7 @@ def main():
     cam_offset = settings.cam_offset_y_cm()
     gain = settings.parallax_gain    # baş hareketi çarpanı (çıkışta settings.json'a yazılır)
     hud = True
+    caption_t = float("-inf")   # başlık son güncellenme zamanı (her karede değil, HUD_INTERVAL_S'de bir)
 
     recorder = Recorder()
     last_saved = None     # son kaydedilen video yolu (başlıkta gösterilir)
@@ -372,7 +374,9 @@ def main():
             panel.draw(renderer.size, pygame.mouse.get_pos())
             pygame.display.flip()
 
-            if hud:
+            if hud and time.monotonic() - caption_t >= HUD_INTERVAL_S:
+                # Başlığı değiştirmek pencere sistemine gidip gelen bir çağrı; saniyede birkaç kez yeterli
+                caption_t = time.monotonic()
                 rec = f" | REC {recorder.elapsed():.0f}s" if recorder.active else (
                     f" | kaydedildi: {os.path.basename(last_saved)}" if last_saved else "")
                 trk = "" if use_mouse else f"gec={lat_ms:.0f}ms olc={meas_hz:.0f}Hz | "
