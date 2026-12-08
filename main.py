@@ -22,9 +22,11 @@ Tuşlar:
   N              Efekt türü: Yaprak / Yağmur / Kar / Ateşböceği (Shift+N: geriye)
   [ / ]          Efekt yoğunluğu -/+ 0.25
   V              Video kaydı aç/kapa (sahne + kamera yan yana, kayitlar/ klasörüne)
+  F12            Ekran görüntüsü (PNG, goruntuler/ klasörüne; panel görüntüye girmez)
 
 Açılışta proje klasöründeki modeller (.glb/.gltf/.obj) listelenir ve seçim istenir.
---model verilirse menü atlanır.
+--model verilirse menü atlanır. Başka bir klasördeki .glb/.gltf/.obj dosyası pencereye sürükleyip
+bırakılarak da açılabilir (menüde ya da sahne açıkken; dosya kopyalanmaz).
 
 Model tuşları (model açıkken; ayarlar çıkışta <model>.view.json'a kaydedilir):
   PageUp/PageDn  Boyut +/- %10
@@ -44,7 +46,7 @@ Kamerasız test: python main.py --mouse
 import os
 import sys
 import pygame
-from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, K_ESCAPE, K_q, K_f, K_h,
+from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, DROPFILE, K_F12, K_ESCAPE, K_q, K_f, K_h,
                            K_LEFT, K_RIGHT, K_UP, K_DOWN, K_r, K_MINUS, K_PLUS,
                            K_EQUALS, K_KP_MINUS, K_KP_PLUS, K_l, K_c, K_PAGEUP,
                            K_PAGEDOWN, K_w, K_s, K_a, K_d, K_t, K_g, K_m, K_p, K_k, K_v, K_e, K_LEFTBRACKET, K_RIGHTBRACKET, K_o, K_j,
@@ -62,7 +64,9 @@ from effects import KIND_NAMES
 from menu import Menu, find_models, NO_MODEL, SETTINGS_ITEM, CALIBRATION_ITEM
 from calibration import run_calibration
 from recorder import Recorder
-from panel import Panel, Row
+from panel import Panel, Row, Notice
+from model_loader import is_supported_model, unsupported_message
+from screenshot import save_screenshot
 
 FRAME_W, FRAME_H = 640, 480
 # One Euro filtre ayarları, bileşen başına (x_n, y_n, z_cm).
@@ -92,6 +96,7 @@ def main():
         model_path = sys.argv[i + 1]
     renderer = Renderer()
     menu = Menu(renderer)
+    notice = Notice()   # ekranın altında kısa süreli mesaj
     try:   # ayar dosyası yokken en-boy oranı için masaüstü çözünürlüğünü kullan
         dw, dh = pygame.display.get_desktop_sizes()[0]
         default_aspect = ASPECT_PRESETS[nearest_aspect_index(dw / dh)][1]
@@ -129,6 +134,15 @@ def main():
             tracker.tracker.real_ipd_cm = settings.ipd_cm
         return ok
 
+    def load_or_warn(path):
+        """Modeli yükler; dosya bozuksa çökmeden modelsiz moda döner ve ekranda uyarı gösterir."""
+        try:
+            renderer.load_model(path)
+        except Exception as exc:
+            print(f"[HATA] Model yüklenemedi: {path}: {exc}")
+            renderer.load_model(None)
+            notice.show(f"Model yüklenemedi: {os.path.basename(path)}", time.monotonic(), error=True)
+
     def pick_and_load(current):
         """Menüyü gösterir, seçilen modeli yükler. :return: False ise çıkış istendi."""
         start = menu_items.index(current) if current in menu_items else 0
@@ -149,7 +163,7 @@ def main():
             break
         if choice is not NO_MODEL:
             menu.show_loading(choice)
-        renderer.load_model(choice)
+        load_or_warn(choice)
         return True
 
     if model_path is not None:
@@ -185,6 +199,7 @@ def main():
     recorder = Recorder()
     last_saved = None     # son kaydedilen video yolu (başlıkta gösterilir)
     eye = (0.0, cam_offset, NEUTRAL_Z_CM)
+    shot_requested = False   # F12: kare bir sonraki çizimde, panel çizilmeden önce kaydedilir
 
     # Ayar paneli: her satır ilgili klavye tuşunu "basar", böylece tuşlarla tek bir kod yolu paylaşılır.
     def press(plus, minus=None, minus_mod=0):
@@ -217,6 +232,7 @@ def main():
         Row("Odak çarpanı", "step", press(K_RIGHT, K_LEFT), lambda: f"{focal_mult:.2f}"),
         Row("Kamera yüksekliği", "step", press(K_UP, K_DOWN), lambda: f"{cam_offset:.1f} cm"),
         Row("Video kaydı", "toggle", press(K_v), lambda: recorder.active),
+        Row("Ekran görüntüsü (F12)", "action", press(K_F12)),
         Row("Sahne menüsü", "action", press(K_m)),
         Row("Ekran ve göz ayarları", "action", press(K_p)),
     ] + ([Row("Mesafe kalibrasyonu", "action", press(K_k))] if tracker else []) + [
@@ -231,6 +247,14 @@ def main():
                     running = False
                 elif e.type == VIDEORESIZE:
                     renderer.resize((e.w, e.h))
+                elif e.type == DROPFILE:
+                    # Sürükle-bırak: dosya kopyalanmadan bulunduğu yerden açılır
+                    if is_supported_model(e.file):
+                        menu.show_loading(e.file)
+                        load_or_warn(e.file)
+                        clock.tick()   # yükleme süresi dt'ye eklenmesin
+                    else:
+                        notice.show(unsupported_message(e.file), time.monotonic(), error=True)
                 elif e.type == MOUSEBUTTONDOWN and e.button == 1:
                     panel.click(e.pos, renderer.size)
                 elif e.type == MOUSEWHEEL:
@@ -241,6 +265,7 @@ def main():
                     elif k == K_TAB: panel.open = not panel.open
                     elif k == K_f: pygame.display.toggle_fullscreen()
                     elif k == K_h: hud = not hud
+                    elif k == K_F12: shot_requested = True
                     elif k == K_RIGHT: focal_mult += 0.05
                     elif k == K_LEFT: focal_mult = max(0.2, focal_mult - 0.05)
                     elif k == K_UP: cam_offset += 0.5
@@ -371,7 +396,17 @@ def main():
                     if cam_pose is not None and time.monotonic() - tracker.latest_measurement()[1] > 0.5:
                         cam_pose = None   # yüz kaybolmuş: eski göz işaretlerini gösterme
                     recorder.capture(renderer.grab_frame(), cam_frame, cam_pose, eye[2])
+            if shot_requested:
+                shot_requested = False
+                try:
+                    path = save_screenshot(renderer.grab_frame())
+                    print("[GÖRÜNTÜ] Kaydedildi:", path)
+                    notice.show(f"Ekran görüntüsü: goruntuler/{os.path.basename(path)}", time.monotonic())
+                except OSError as exc:
+                    print("[HATA] Ekran görüntüsü kaydedilemedi:", exc)
+                    notice.show("Ekran görüntüsü kaydedilemedi", time.monotonic(), error=True)
             panel.draw(renderer.size, pygame.mouse.get_pos())
+            notice.draw(renderer.size, time.monotonic())
             pygame.display.flip()
 
             if hud and time.monotonic() - caption_t >= HUD_INTERVAL_S:

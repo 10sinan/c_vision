@@ -184,3 +184,48 @@ class Panel:
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         glWindowPos2d(x, win_size[1] - y - h)
         glDrawPixels(w, h, GL_RGBA, GL_UNSIGNED_BYTE, self._cache)
+
+
+class Notice:
+    """
+    Ekranın alt ortasında birkaç saniye görünen kısa mesaj (ör. desteklenmeyen dosya, ekran görüntüsü).
+    Süre hesabı (text) saf; yalnızca draw() GL kullanır.
+    """
+    DURATION_S = 4.0
+
+    def __init__(self):
+        self._text = None
+        self._until = 0.0
+        self._error = False
+        self._font = None
+        self._cache_key = None
+        self._cache = None
+
+    def show(self, text, now, error=False):
+        self._text, self._until, self._error = text, now + self.DURATION_S, error
+
+    def text(self, now):
+        """:return: şu an gösterilecek metin ya da süresi dolduysa None"""
+        return self._text if self._text is not None and now < self._until else None
+
+    def draw(self, win_size, now):
+        text = self.text(now)
+        if text is None:
+            return
+        from OpenGL.GL import (glWindowPos2d, glDrawPixels, glEnable, glBlendFunc, GL_BLEND, GL_SRC_ALPHA,
+                               GL_ONE_MINUS_SRC_ALPHA, GL_RGBA, GL_UNSIGNED_BYTE)
+        key = (text, self._error)
+        if key != self._cache_key:
+            if self._font is None:
+                self._font = pygame.font.Font(None, 28)
+            t = self._font.render(text, True, (255, 150, 130) if self._error else TEXT)
+            surf = pygame.Surface((t.get_width() + 2 * PAD, t.get_height() + 2 * PAD), pygame.SRCALPHA)
+            pygame.draw.rect(surf, BG, surf.get_rect(), border_radius=6)
+            surf.blit(t, (PAD, PAD))
+            self._cache = (surf.get_width(), surf.get_height(), pygame.image.tobytes(surf, "RGBA", True))
+            self._cache_key = key
+        w, h, data = self._cache
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glWindowPos2d(max(0, (win_size[0] - w) // 2), 2 * MARGIN)
+        glDrawPixels(w, h, GL_RGBA, GL_UNSIGNED_BYTE, data)

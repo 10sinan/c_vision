@@ -87,6 +87,14 @@ class RecorderTest(unittest.TestCase):
     def test_stop_when_not_active_is_noop(self):
         self.assertIsNone(R.Recorder("/tmp/x").stop())
 
+    def test_directory_is_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            sub = os.path.join(d, "kayitlar")
+            rec = R.Recorder(sub)
+            rec.start()
+            rec.stop()
+            self.assertEqual(os.stat(sub).st_mode & 0o777, 0o700)
+
 
 if __name__ == "__main__":
     unittest.main()

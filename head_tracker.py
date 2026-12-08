@@ -7,11 +7,49 @@ MediaPipe Solutions ve MediaPipe Tasks API'lerinin her ikisini de destekler.
 """
 
 import builtins
+import hashlib
 import os
 import time
 import urllib.request
 import cv2
 import numpy as np
+
+MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/"
+             "face_landmarker/float16/1/face_landmarker.task")
+# Repodaki face_landmarker.task dosyasının SHA256'sı (indirilen dosya bununla doğrulanır)
+MODEL_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+DOWNLOAD_TIMEOUT_S = 30
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def install_verified(tmp_path, final_path, expected_sha256):
+    """Geçici dosyanın hash'i tutarsa onu final_path'e taşır; tutmazsa siler ve hata verir."""
+    actual = file_sha256(tmp_path)
+    if actual != expected_sha256:
+        os.remove(tmp_path)
+        raise RuntimeError(f"İndirilen model dosyası bozuk (SHA256 {actual}, beklenen {expected_sha256}).")
+    os.replace(tmp_path, final_path)
+
+
+def download_model(model_path, url=MODEL_URL, expected_sha256=MODEL_SHA256, timeout=DOWNLOAD_TIMEOUT_S):
+    """Geçici dosyaya indirir, doğrular, sonra yerine taşır (yarım/bozuk dosya model_path'e yazılmaz)."""
+    tmp_path = model_path + ".part"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp, open(tmp_path, "wb") as out:
+            while chunk := resp.read(1 << 20):
+                out.write(chunk)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+    install_verified(tmp_path, model_path, expected_sha256)
 
 
 def _import_mediapipe_without_audio():
@@ -72,8 +110,7 @@ class HeadTracker:
         model_path = os.path.join(os.path.dirname(__file__), "face_landmarker.task")
         if not os.path.exists(model_path):
             print("[INFO] MediaPipe FaceLandmarker model dosyası indiriliyor...")
-            url = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
-            urllib.request.urlretrieve(url, model_path)
+            download_model(model_path)
             print("[INFO] Model indirme tamamlandı.")
 
         from mediapipe.tasks import python
