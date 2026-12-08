@@ -68,9 +68,11 @@ class Settings:
         for f in fields(cls):
             if f.name in data:
                 try:
-                    setattr(s, f.name, float(data[f.name]))
+                    value = float(data[f.name])
                 except (TypeError, ValueError):
-                    pass
+                    continue
+                if math.isfinite(value):  # NaN/Infinity clamp'i geçer: atla, varsayılan kalsın
+                    setattr(s, f.name, value)
         return s.clamp(), True
 
     def save(self, path=SETTINGS_PATH):

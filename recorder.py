@@ -78,7 +78,7 @@ class Recorder:
         self._last_capture = 0.0
 
     def start(self):
-        os.makedirs(self.directory, exist_ok=True)
+        os.makedirs(self.directory, mode=0o700, exist_ok=True)   # yüz içeren videolar: yalnızca sahibi
         self.path = os.path.join(self.directory, datetime.now().strftime("parallax_%Y%m%d_%H%M%S.mp4"))
         self._queue = queue.Queue(maxsize=QUEUE_SIZE)
         self.dropped = self.written = 0

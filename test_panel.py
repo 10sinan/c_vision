@@ -100,5 +100,21 @@ class PanelTest(unittest.TestCase):
         self.assertIsNone(p.hit((10, 10), WIN))
 
 
+class NoticeTest(unittest.TestCase):
+    def test_shows_then_expires(self):
+        n = P.Notice()
+        self.assertIsNone(n.text(0.0))
+        n.show("Desteklenmeyen dosya", now=10.0, error=True)
+        self.assertEqual(n.text(10.0), "Desteklenmeyen dosya")
+        self.assertEqual(n.text(10.0 + P.Notice.DURATION_S - 0.01), "Desteklenmeyen dosya")
+        self.assertIsNone(n.text(10.0 + P.Notice.DURATION_S))
+
+    def test_new_message_replaces_and_restarts(self):
+        n = P.Notice()
+        n.show("ilk", now=0.0)
+        n.show("ikinci", now=3.0)
+        self.assertEqual(n.text(P.Notice.DURATION_S + 1.0), "ikinci")
+
+
 if __name__ == "__main__":
     unittest.main()

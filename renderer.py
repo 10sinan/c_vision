@@ -37,9 +37,10 @@ from OpenGL.GL import (
 
 from model_loader import load_model, model_bounds
 from off_axis import off_axis_frustum, SCREEN_W_CM, SCREEN_H_CM   # varsayılan ekran boyutu
-from effects import Effects
+from effects import Effects, KIND_NAMES
 from shadows import Shadows
 from room_grid import wall_segments
+from view_config import VIEW_DEFAULTS, load_view
 
 ROOM_DEPTH_CM = 40.0
 GRID_STEPS = 8            # duvarlardaki derinlik çizgisi sayısı
@@ -52,10 +53,7 @@ ROOM_WALL_COLOR = (0.93, 0.92, 0.89)
 ROOM_LINE_SHADE = 0.55    # ızgara çizgilerinin duvar rengine göre koyuluğu
 ROOM_GRID = 10            # duvar başına ızgara bölmesi (köşe karartması için)
 MAX_TEXTURE_PX = 2048     # bundan büyük dokular küçültülür
-# Model başına kaydedilen görünüm ayarları (<model>.view.json) ve varsayılanları
-VIEW_DEFAULTS = {"model_scale": 1.0, "cover": True, "depth": 0.0, "yaw": 0.0, "pitch": 0.0,
-                 "effects": True, "fx_density": 1.0, "fx_kind": 0, "look": 0, "shadows": True,
-                 "popout": True, "room": True}
+# Model başına görünüm ayarları ve varsayılanları (VIEW_DEFAULTS): view_config.py
 # Işık/sis ön ayarları (O tuşu). ambient: genel dolgu, key: ana ışık, fill: karşı yönden zayıf soğuk ışık,
 # fog: en uzak noktada sisin gücü (0 = sis yok). Sis derinlik ipucudur: uzak parçalar karanlık havaya karışır.
 LOOKS = (
@@ -302,14 +300,8 @@ class Renderer:
             self.fx.set_kind(self.fx_kind)
 
     def _load_view(self):
-        try:
-            with open(self._view_path) as fh:
-                saved = json.load(fh)
-        except (OSError, ValueError):
-            return
-        for k in VIEW_DEFAULTS:
-            if k in saved:
-                setattr(self, k, type(VIEW_DEFAULTS[k])(saved[k]))
+        for k, v in load_view(self._view_path, len(KIND_NAMES), len(LOOKS)).items():
+            setattr(self, k, v)
 
     def save_view(self):
         """Model görünüm ayarlarını <model>.view.json dosyasına yazar (bir dahaki açılışta yüklenir)."""

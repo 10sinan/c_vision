@@ -9,17 +9,18 @@ import glob
 import os
 
 import pygame
-from pygame.locals import (QUIT, KEYDOWN, MOUSEMOTION, MOUSEBUTTONDOWN, MOUSEWHEEL, VIDEORESIZE,
+from pygame.locals import (QUIT, KEYDOWN, DROPFILE, MOUSEMOTION, MOUSEBUTTONDOWN, MOUSEWHEEL, VIDEORESIZE,
                            K_ESCAPE, K_q, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_RETURN, K_KP_ENTER,
                            K_SPACE, K_f, KMOD_SHIFT)
 
 from settings import ASPECT_PRESETS, nearest_aspect_index
 import thumbnails
+from model_loader import MODEL_EXTENSIONS, is_supported_model, unsupported_message
 from OpenGL.GL import (glClear, glClearColor, glWindowPos2d, glDrawPixels, glEnable,
                        glBlendFunc, GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_RGBA, GL_RGB,
                        GL_UNSIGNED_BYTE, GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-MODEL_PATTERNS = ("*.glb", "*.gltf", "*.obj")
+MODEL_PATTERNS = tuple("*" + ext for ext in MODEL_EXTENSIONS)
 NO_MODEL = None  # menüde "model yok" (tel kafes oda) seçeneği
 SETTINGS_ITEM = "<ayarlar>"  # menüde ayarlar ekranını açan öğe
 CALIBRATION_ITEM = "<kalibrasyon>"  # menüde kalibrasyon ekranını açan öğe (kamera varken)
@@ -28,6 +29,7 @@ TITLE_COLOR = (120, 220, 255)
 TEXT_COLOR = (215, 215, 225)
 DIM_COLOR = (120, 120, 140)
 SELECTED_COLOR = (255, 200, 60)
+WARNING_COLOR = (255, 110, 90)
 
 
 def guide_lines(has_camera=True):
@@ -94,11 +96,12 @@ class Menu:
         self.small_font = pygame.font.Font(None, 26)
         self._thumbs = {}      # öğe -> (rgb bayt, genişlik, yükseklik) | None
         self._scroll = 0       # listenin ilk görünen öğesi
+        self._warning = None   # desteklenmeyen dosya bırakılınca menüde gösterilen uyarı
 
     TOP, ROW_H, THUMB_W = 130, 108, 160
 
     def _visible_rows(self):
-        return max(1, (self.renderer.size[1] - self.TOP - 90) // self.ROW_H)
+        return max(1, (self.renderer.size[1] - self.TOP - 125) // self.ROW_H)   # altta yardım + uyarı satırı
 
     def _layout(self, n):
         """:return: görünen öğelerin (öğe_indeksi, y_üst) listesi (kaydırma uygulanmış)"""
@@ -155,6 +158,8 @@ class Menu:
         _blit_text(self.small_font,
                    "Yukarı/Aşağı veya fare: seç    Enter / tık: aç    1-9: doğrudan    F: tam ekran    ESC: çıkış",
                    DIM_COLOR, x, h - 60, h)
+        _blit_text(self.small_font, self._warning or "Başka bir model dosyasını pencereye sürükleyip bırakabilirsin.",
+                   WARNING_COLOR if self._warning else DIM_COLOR, x, h - 95, h)
         pygame.display.flip()
 
     def _item_at(self, items, pos):
@@ -177,6 +182,12 @@ class Menu:
                     return False
                 if e.type == VIDEORESIZE:
                     self.renderer.resize((e.w, e.h))
+                elif e.type == DROPFILE:
+                    # Sürükle-bırak: dosya kopyalanmadan bulunduğu yerden açılır
+                    if is_supported_model(e.file):
+                        self._warning = None
+                        return e.file
+                    self._warning = unsupported_message(e.file)
                 elif e.type == MOUSEWHEEL:
                     self._scroll = max(0, min(self._scroll - e.y, max(0, len(items) - self._visible_rows())))
                 elif e.type == KEYDOWN:

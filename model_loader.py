@@ -24,6 +24,17 @@ import numpy as np
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
 CACHE_VERSION = 1      # parça biçimi ya da yükleyici çıktısı değişirse artırın (eski önbellekler geçersiz olur)
+MODEL_EXTENSIONS = (".glb", ".gltf", ".obj")
+
+
+def is_supported_model(path):
+    """Dosya uzantısı yüklenebilir bir model mi? (büyük/küçük harf fark etmez)"""
+    return os.path.splitext(path)[1].lower() in MODEL_EXTENSIONS
+
+
+def unsupported_message(path):
+    """Desteklenmeyen dosya bırakıldığında ekranda gösterilen uyarı."""
+    return f"Desteklenmeyen dosya: {os.path.basename(path)}  (yalnızca {', '.join(MODEL_EXTENSIONS)})"
 
 
 def load_model(path, cache_dir=CACHE_DIR):

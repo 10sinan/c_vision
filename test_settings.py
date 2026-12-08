@@ -1,6 +1,7 @@
 """settings.py için testler. Çalıştır: python -m unittest test_settings -v"""
 
 import json
+import math
 import os
 import tempfile
 import unittest
@@ -56,6 +57,27 @@ class PersistenceTest(unittest.TestCase):
             self.assertEqual(s.diagonal_in, 15.6)     # sayı değil -> varsayılan
             self.assertEqual(s.ipd_cm, 8.0)            # üst sınır
             self.assertEqual(s.focal_mult, 0.2)        # alt sınır
+
+    def _load_raw(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.json")
+            with open(p, "w") as fh:
+                fh.write(text)
+            return Settings.load(p)[0]
+
+    def test_nan_is_ignored(self):
+        # json modülü NaN'ı kabul eder; clamp'i geçip screen_cm()'i nan yapıyordu
+        s = self._load_raw('{"diagonal_in": NaN, "aspect": NaN, "ipd_cm": 7.0}')
+        self.assertEqual(s.diagonal_in, 15.6)
+        self.assertAlmostEqual(s.aspect, 16 / 9)
+        self.assertEqual(s.ipd_cm, 7.0)            # geçerli alan yine okunur
+        self.assertTrue(all(map(math.isfinite, s.screen_cm())))
+
+    def test_infinity_is_ignored(self):
+        s = self._load_raw('{"diagonal_in": Infinity, "focal_mult": -Infinity, "parallax_gain": "inf"}')
+        self.assertEqual(s.diagonal_in, 15.6)
+        self.assertEqual(s.focal_mult, 0.85)
+        self.assertEqual(s.parallax_gain, 2.5)     # "inf" yazısı da float()'ta sonsuz olur
 
 
 class AspectTest(unittest.TestCase):
