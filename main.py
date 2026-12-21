@@ -419,11 +419,18 @@ def main():
                     f"Parallaks | {clock.get_fps():.0f} FPS | {status} | {trk}"
                     f"Z={eye[2]:.0f}cm | f={focal_mult:.2f} off={cam_offset:.1f} yum={smooth:.2f}{rec}")
     finally:
+        shutdown(recorder, renderer, settings, gain, tracker)
+
+
+def shutdown(recorder, renderer, settings, gain, tracker):
+    """Çıkış adımları sırayla; kayıt/ayar adımlarından biri hata verse de kamera ve pygame kapanır."""
+    try:
         if recorder.active:
             print("[KAYIT] Kaydedildi:", recorder.stop())
         renderer.save_view()
         settings.parallax_gain = gain
         settings.save()
+    finally:
         if tracker:
             tracker.stop()
         pygame.quit()

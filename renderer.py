@@ -4,7 +4,6 @@ Model yoksa: ekranın arkasına uzanan tel kafes oda ve dönen küp.
 Model varsa (--model): dokulu 3B sahne; ekran bir pencere gibi davranır.
 """
 
-import json
 import os
 
 import numpy as np
@@ -40,7 +39,7 @@ from off_axis import off_axis_frustum, SCREEN_W_CM, SCREEN_H_CM   # varsayılan 
 from effects import Effects, KIND_NAMES
 from shadows import Shadows
 from room_grid import wall_segments
-from view_config import VIEW_DEFAULTS, load_view
+from view_config import VIEW_DEFAULTS, load_view, save_view
 
 ROOM_DEPTH_CM = 40.0
 GRID_STEPS = 8            # duvarlardaki derinlik çizgisi sayısı
@@ -307,8 +306,7 @@ class Renderer:
         """Model görünüm ayarlarını <model>.view.json dosyasına yazar (bir dahaki açılışta yüklenir)."""
         if self._view_path is None:
             return
-        with open(self._view_path, "w") as fh:
-            json.dump({k: getattr(self, k) for k in VIEW_DEFAULTS}, fh, indent=2)
+        save_view(self._view_path, {k: getattr(self, k) for k in VIEW_DEFAULTS})
 
     def resize(self, size):
         self.size = size

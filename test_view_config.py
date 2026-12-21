@@ -4,7 +4,11 @@ import os
 import tempfile
 import unittest
 
-from view_config import VIEW_DEFAULTS, parse_view, load_view
+import contextlib
+import io
+import json
+
+from view_config import VIEW_DEFAULTS, parse_view, load_view, save_view
 
 N_KINDS, N_LOOKS = 4, 3
 
@@ -63,6 +67,23 @@ class LoadViewTest(unittest.TestCase):
 
     def test_json_nan_literal(self):
         self.assertEqual(self._load('{"yaw": NaN, "pitch": Infinity, "depth": 3}'), {"depth": 3.0})
+
+
+class SaveViewTest(unittest.TestCase):
+    def test_writes_and_reads_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m.view.json")
+            self.assertTrue(save_view(p, {"depth": 2.0}))
+            with open(p) as fh:
+                self.assertEqual(json.load(fh), {"depth": 2.0})
+
+    def test_unwritable_path_warns_instead_of_crashing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "yok", "m.view.json")   # klasör yok → OSError
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertFalse(save_view(p, {"depth": 2.0}))
+            self.assertIn("kaydedilemedi", out.getvalue())
 
 
 if __name__ == "__main__":

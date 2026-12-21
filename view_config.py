@@ -53,3 +53,14 @@ def load_view(path, n_kinds, n_looks):
     except (OSError, ValueError, TypeError):
         return {}
     return parse_view(saved, n_kinds, n_looks)
+
+
+def save_view(path, values):
+    """Görünüm ayarlarını yazar; yazılamazsa uyarı yazdırır, çökmez. :return: yazıldıysa True"""
+    try:
+        with open(path, "w") as fh:
+            json.dump(values, fh, indent=2)
+    except OSError as exc:
+        print("[UYARI] Görünüm ayarları kaydedilemedi:", exc)
+        return False
+    return True

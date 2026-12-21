@@ -26,6 +26,7 @@ def save_screenshot(rgb, directory=SCREENSHOTS_DIR, when=None):
     :return: kaydedilen dosyanın yolu
     """
     os.makedirs(directory, mode=0o700, exist_ok=True)
+    os.chmod(directory, 0o700)   # klasör önceden varsa da yalnızca sahibi
     path = screenshot_path(directory, when or datetime.now())
     if not cv2.imwrite(path, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)):
         raise OSError(f"PNG yazılamadı: {path}")
