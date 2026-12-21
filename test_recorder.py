@@ -4,6 +4,9 @@ import os
 import tempfile
 import time
 import unittest
+import contextlib
+import io
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -104,6 +107,18 @@ class RecorderTest(unittest.TestCase):
             rec.start()
             rec.stop()
             self.assertEqual(os.stat(sub).st_mode & 0o777, 0o700)
+
+    def test_chmod_permission_error_warns_and_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = R.Recorder(os.path.join(d, "kayitlar"))
+            out = io.StringIO()
+            with mock.patch.object(R.os, "chmod", side_effect=PermissionError("izin yok")), \
+                    contextlib.redirect_stdout(out):
+                path = rec.start()
+            self.assertTrue(rec.active)
+            rec.stop()
+            self.assertIn("izni daraltılamadı", out.getvalue())
+            self.assertTrue(path.startswith(os.path.join(d, "kayitlar")))
 
     def test_unwritable_directory_raises_oserror(self):
         with tempfile.TemporaryDirectory() as d:

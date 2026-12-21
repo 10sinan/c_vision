@@ -79,7 +79,10 @@ class Recorder:
 
     def start(self):
         os.makedirs(self.directory, mode=0o700, exist_ok=True)   # yüz içeren videolar: yalnızca sahibi
-        os.chmod(self.directory, 0o700)   # klasör önceden varsa (ya da umask) izni yine daralt
+        try:
+            os.chmod(self.directory, 0o700)   # klasör önceden varsa (ya da umask) izni yine daralt
+        except OSError as exc:
+            print("[UYARI] Kayıt klasörünün izni daraltılamadı:", exc)
         self.path = os.path.join(self.directory, datetime.now().strftime("parallax_%Y%m%d_%H%M%S.mp4"))
         self._queue = queue.Queue(maxsize=QUEUE_SIZE)
         self.dropped = self.written = 0
