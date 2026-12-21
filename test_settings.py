@@ -63,6 +63,11 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(self._load_raw('{"predict_lead_ms": 500}').predict_lead_ms, 100.0)
         self.assertEqual(self._load_raw('{"predict_lead_ms": -5}').predict_lead_ms, 0.0)
 
+    def test_stereo_default_off_and_roundtrip(self):
+        self.assertEqual(Settings().stereo, 0.0)
+        self.assertEqual(self._load_raw('{"stereo": 1}').stereo, 1.0)
+        self.assertEqual(self._load_raw('{"stereo": 7}').stereo, 1.0)   # 0/1 dışı kırpılır
+
     def _load_raw(self, text):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "s.json")

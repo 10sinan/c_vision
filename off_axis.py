@@ -41,6 +41,18 @@ def amplify_eye(eye, gain, center_y_cm=0.0):
     return ex * gain, center_y_cm + (ey - center_y_cm) * gain, ez
 
 
+def stereo_eyes(eye, ipd_cm):
+    """
+    Kırmızı-mavi 3B için iki göz: verilen göz konumu iki gözün ortasıdır, gözler yatayda
+    ipd_cm aralıklıdır (baş eğikliği yok sayılır). Hareket gücü çarpanı burada uygulanmaz:
+    göz aralığı her zaman gerçek ölçüdür.
+    :return: (sol_göz, sağ_göz), her biri (ex, ey, ez) cm
+    """
+    ex, ey, ez = eye
+    h = ipd_cm / 2.0
+    return (ex - h, ey, ez), (ex + h, ey, ez)
+
+
 def off_axis_frustum(eye, near, far,
                      screen_w=SCREEN_W_CM, screen_h=SCREEN_H_CM):
     """

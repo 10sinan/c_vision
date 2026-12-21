@@ -31,11 +31,11 @@ from OpenGL.GL import (
     GL_ONE, GL_TRIANGLE_FAN, glNormal3f,
     GL_LIGHT1, GL_LIGHT_MODEL_AMBIENT, glLightModelfv, GL_SPECULAR, GL_FOG, GL_FOG_MODE, GL_LINEAR,
     GL_FOG_START, GL_FOG_END, GL_FOG_COLOR, glFogi, glFogf, glFogfv, glGetIntegerv, GL_VIEWPORT,
-    glDrawArrays, GL_QUADS,
+    glDrawArrays, GL_QUADS, glColorMask,
 )
 
 from model_loader import load_model, model_bounds
-from off_axis import off_axis_frustum, SCREEN_W_CM, SCREEN_H_CM   # varsayılan ekran boyutu
+from off_axis import off_axis_frustum, stereo_eyes, SCREEN_W_CM, SCREEN_H_CM   # varsayılan ekran boyutu
 from effects import Effects, KIND_NAMES
 from shadows import Shadows
 from room_grid import wall_segments
@@ -566,12 +566,38 @@ class Renderer:
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         glDepthMask(_GL_TRUE)
 
-    def draw(self, eye, dt=0.0, present=True):
-        """eye: ekran merkezine göre (ex, ey, ez) cm. present=False: ekrana basmaz (grab_frame için)."""
+    def draw(self, eye, dt=0.0, present=True, stereo_ipd_cm=None):
+        """
+        eye: ekran merkezine göre (ex, ey, ez) cm. present=False: ekrana basmaz (grab_frame için).
+        stereo_ipd_cm verilirse kırmızı-mavi 3B: sahne iki kez çizilir, sol göz (eye - ipd/2)
+        yalnızca kırmızı kanala, sağ göz (eye + ipd/2) yeşil+mavi kanallara.
+        """
         self.angle += 25.0 * dt
-        l, r, b, t, n, f = off_axis_frustum(eye, NEAR, FAR, self.screen_w, self.screen_h)
+        if self.model_list is not None:
+            if self.shadows and self.sh.available:
+                # Gölge haritası renk maskesini sıfırlar: göz geçişlerinden ÖNCE hazırlanmalı
+                self._bake_shadows_if_needed(self._scale())
+            if self.effects:
+                self.fx.update(dt)                  # iki göz için de aynı efekt karesi
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        if stereo_ipd_cm:
+            left, right = stereo_eyes(eye, stereo_ipd_cm)
+            glColorMask(_GL_TRUE, GL_FALSE, GL_FALSE, _GL_TRUE)
+            self._draw_scene(left)
+            glClear(GL_DEPTH_BUFFER_BIT)
+            glColorMask(GL_FALSE, _GL_TRUE, _GL_TRUE, _GL_TRUE)
+            self._draw_scene(right)
+            glColorMask(_GL_TRUE, _GL_TRUE, _GL_TRUE, _GL_TRUE)
+        else:
+            self._draw_scene(eye)
+
+        if present:
+            pygame.display.flip()
+
+    def _draw_scene(self, eye):
+        """Sahneyi tek bir göz konumundan çizer (temizleme ve ekrana basma draw()'da)."""
+        l, r, b, t, n, f = off_axis_frustum(eye, NEAR, FAR, self.screen_w, self.screen_h)
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
         glFrustum(l, r, b, t, n, f)
@@ -585,7 +611,6 @@ class Renderer:
         if self.model_list is not None:
             self._draw_model(eye)
             if self.effects:
-                self.fx.update(dt)
                 self._draw_effects()
         else:
             glPushMatrix()
@@ -593,9 +618,6 @@ class Renderer:
             glRotatef(self.angle, 0.3, 1.0, 0.0)
             _draw_cube((0.0, 0.0, 0.0), 8.0)
             glPopMatrix()
-
-        if present:
-            pygame.display.flip()
 
     def grab_frame(self):
         """
