@@ -4,6 +4,9 @@ import os
 import tempfile
 import time
 import unittest
+import contextlib
+import io
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -94,6 +97,35 @@ class RecorderTest(unittest.TestCase):
             rec.start()
             rec.stop()
             self.assertEqual(os.stat(sub).st_mode & 0o777, 0o700)
+
+    def test_existing_directory_is_made_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            sub = os.path.join(d, "kayitlar")
+            os.mkdir(sub, 0o755)
+            os.chmod(sub, 0o755)
+            rec = R.Recorder(sub)
+            rec.start()
+            rec.stop()
+            self.assertEqual(os.stat(sub).st_mode & 0o777, 0o700)
+
+    def test_chmod_permission_error_warns_and_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = R.Recorder(os.path.join(d, "kayitlar"))
+            out = io.StringIO()
+            with mock.patch.object(R.os, "chmod", side_effect=PermissionError("izin yok")), \
+                    contextlib.redirect_stdout(out):
+                path = rec.start()
+            self.assertTrue(rec.active)
+            rec.stop()
+            self.assertIn("izni daraltılamadı", out.getvalue())
+            self.assertTrue(path.startswith(os.path.join(d, "kayitlar")))
+
+    def test_unwritable_directory_raises_oserror(self):
+        with tempfile.TemporaryDirectory() as d:
+            blocker = os.path.join(d, "dosya")
+            open(blocker, "w").close()   # klasör yerine dosya: altında klasör açılamaz
+            with self.assertRaises(OSError):
+                R.Recorder(os.path.join(blocker, "kayitlar")).start()
 
 
 if __name__ == "__main__":

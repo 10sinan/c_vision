@@ -37,6 +37,22 @@ class ScreenshotTest(unittest.TestCase):
             self.assertEqual(img.shape, (20, 30, 3))
             self.assertEqual(tuple(img[0, 0]), (0, 0, 255))
 
+    def test_existing_directory_is_made_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            sub = os.path.join(d, "goruntuler")
+            os.mkdir(sub, 0o755)
+            os.chmod(sub, 0o755)
+            S.save_screenshot(np.zeros((4, 4, 3), dtype=np.uint8), sub, WHEN)
+            self.assertEqual(os.stat(sub).st_mode & 0o777, 0o700)
+
+    def test_unwritable_directory_raises_oserror(self):
+        # main.py OSError'ı yakalayıp ekranda uyarı gösteriyor
+        with tempfile.TemporaryDirectory() as d:
+            blocker = os.path.join(d, "dosya")
+            open(blocker, "w").close()
+            with self.assertRaises(OSError):
+                S.save_screenshot(np.zeros((4, 4, 3), dtype=np.uint8), os.path.join(blocker, "g"), WHEN)
+
 
 if __name__ == "__main__":
     unittest.main()
