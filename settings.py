@@ -31,6 +31,7 @@ class Settings:
     ipd_cm: float = 6.3              # göz bebekleri arası mesafe (derinlik tahmini için)
     focal_mult: float = 0.85         # kamera odak uzaklığı çarpanı (kalibrasyonla ayarlanır)
     parallax_gain: float = 2.5       # baş hareketi çarpanı: 1 = fiziksel olarak doğru, >1 = güçlendirilmiş etki
+    predict_lead_ms: float = 40.0    # baş hareketini bu kadar ms ileri tahmin et (kamera + ekran gecikmesi)
 
     def screen_cm(self):
         """:return: (genişlik, yükseklik) cm; çapraz ve en-boy oranından."""
@@ -49,6 +50,7 @@ class Settings:
         self.ipd_cm = min(max(self.ipd_cm, 4.5), 8.0)
         self.focal_mult = min(max(self.focal_mult, 0.2), 3.0)
         self.parallax_gain = min(max(self.parallax_gain, 0.5), 6.0)
+        self.predict_lead_ms = min(max(self.predict_lead_ms, 0.0), 100.0)
         return self
 
     @classmethod

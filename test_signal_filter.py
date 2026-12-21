@@ -121,6 +121,26 @@ class OneEuroFilterTest(unittest.TestCase):
         self.assertGreater(stale, f.state[0])
         self.assertAlmostEqual(old, f.state[0], places=4)
 
+    def test_predict_lead_looks_further_ahead(self):
+        f = OneEuroFilter((1.0,), (3.0,))
+        for i in range(60):
+            f.update((i / 30.0,), i / 30.0)
+        t_last = 59 / 30.0
+        base = f.predict(t_last + 0.02, horizon=0.05)[0]
+        led = f.predict(t_last + 0.02, horizon=0.05, lead=0.04)[0]
+        self.assertAlmostEqual(led, f.predict(t_last + 0.06, horizon=0.09)[0])
+        self.assertGreater(led, base)             # 40 ms daha ileri
+        self.assertEqual(f.predict(t_last + 0.02, horizon=0.05, lead=0.0)[0], base)
+
+    def test_predict_lead_does_not_delay_fade(self):
+        # Ölçüm horizon'dan eskiyince sönme, lead olsa da aynı anda başlar
+        f = OneEuroFilter((1.0,), (3.0,))
+        for i in range(60):
+            f.update((i / 30.0,), i / 30.0)
+        t_last = 59 / 30.0
+        old = f.predict(t_last + 2.0, horizon=0.05, fade=0.15, lead=0.04)[0]
+        self.assertAlmostEqual(old, f.state[0], places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

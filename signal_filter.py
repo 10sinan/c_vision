@@ -156,7 +156,7 @@ class OneEuroFilter:
         self.state, self._dx = tuple(new_state), tuple(new_dx)
         return self.state
 
-    def predict(self, t, horizon, axes=None, fade=None):
+    def predict(self, t, horizon, axes=None, fade=None, lead=0.0):
         """
         Son filtrelenmiş değeri, filtrelenmiş hızla t anına doğru ileri taşır.
         Kamera ~30 Hz, ekran 60 Hz: ölçümler arasındaki boşluğu doldurur, gecikmeyi azaltır.
@@ -164,9 +164,13 @@ class OneEuroFilter:
         :param axes: tahmin uygulanacak bileşenler (None = hepsi); gürültülü Z hariç tutulabilir
         :param fade: verilirse, ölçüm horizon'dan eskiyince tahmin bu zaman sabitiyle (sn)
                      söner: ölçüm gelmiyorsa baş muhtemelen aynı hızla gitmiyordur
+        :param lead: t'nin de ötesine, bu kadar saniye ileri tahmin; programın göremediği
+                     gecikmeyi (kamera çekim -> okuma, çizim -> ekran) karşılar. horizon da bu
+                     kadar uzar, sönme ise yine ölçüm horizon'dan eskiyince başlar.
         """
         if self.state is None or self._t is None:
             return self.state
+        t, horizon = t + lead, horizon + lead
         age = t - self._t
         dt = max(0.0, min(age, horizon))
         if fade is not None and age > horizon:
