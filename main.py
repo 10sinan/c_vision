@@ -11,6 +11,7 @@ Tuşlar:
   Aşağı / Yukarı Kamera ofseti (ekran merkezinden yukarı) -/+ 0.5 cm
   - / +          Titreme yumuşatma: daha pürüzsüz / daha hızlı tepki
   , / .          Hareket gücü -/+ 0.25 (1 = gerçek ölçü; büyüdükçe baş hareketi daha çok etki eder)
+  9 / 0          İleri tahmin -/+ 10 ms (kamera + ekran gecikmesini karşılar; 0 = kapalı)
   R              Kalibrasyonu (ve model görünümünü) varsayılana döndür
 
   M              Sahne seçim menüsüne dön
@@ -50,7 +51,7 @@ from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, DROPFILE, K_F12, K_ESCAPE
                            K_LEFT, K_RIGHT, K_UP, K_DOWN, K_r, K_MINUS, K_PLUS,
                            K_EQUALS, K_KP_MINUS, K_KP_PLUS, K_l, K_c, K_PAGEUP,
                            K_PAGEDOWN, K_w, K_s, K_a, K_d, K_t, K_g, K_m, K_p, K_k, K_v, K_e, K_LEFTBRACKET, K_RIGHTBRACKET, K_o, K_j,
-                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
+                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
 
 from head_tracker import HeadTracker
 from tracker_thread import TrackerThread
@@ -228,6 +229,7 @@ def main():
         Row("Eğim", "step", press(K_t, K_g), lambda: f"{renderer.pitch:+.0f}°", has_model),
         Row("Oda çizgileri", "toggle", press(K_l), lambda: renderer.show_room),
         Row("Hareket gücü", "step", press(K_PERIOD, K_COMMA), lambda: f"{gain:.2f} kat"),
+        Row("İleri tahmin", "step", press(K_0, K_9), lambda: f"{settings.predict_lead_ms:.0f} ms"),
         Row("Yumuşatma", "step", press(K_MINUS, K_PLUS), lambda: f"{smooth:.2f}"),
         Row("Odak çarpanı", "step", press(K_RIGHT, K_LEFT), lambda: f"{focal_mult:.2f}"),
         Row("Kamera yüksekliği", "step", press(K_UP, K_DOWN), lambda: f"{cam_offset:.1f} cm"),
@@ -276,6 +278,8 @@ def main():
                         smooth = min(8.0, smooth * 1.25)    # daha pürüzsüz
                     elif k == K_PERIOD: gain = min(6.0, gain + 0.25)
                     elif k == K_COMMA: gain = max(0.5, gain - 0.25)
+                    elif k == K_0: settings.predict_lead_ms = min(100.0, settings.predict_lead_ms + 10.0)
+                    elif k == K_9: settings.predict_lead_ms = max(0.0, settings.predict_lead_ms - 10.0)
                     elif k == K_p:
                         if not open_settings():
                             running = False
@@ -325,6 +329,7 @@ def main():
                         focal_mult, cam_offset = settings.focal_mult, settings.cam_offset_y_cm()
                         smooth = 1.0
                         gain = Settings().parallax_gain
+                        settings.predict_lead_ms = Settings().predict_lead_ms
                         renderer.reset_view()
 
             focal_px = FRAME_W * focal_mult
@@ -377,7 +382,8 @@ def main():
                 else:
                     now = time.monotonic()
                     x_n, y_n, z = filt.predict(now, PREDICT_HORIZON_S, PREDICT_AXES,
-                                               fade=PREDICT_FADE_S)
+                                               fade=PREDICT_FADE_S,
+                                               lead=settings.predict_lead_ms / 1000.0)
                     if blend_from is not None:
                         k = (now - blend_t0) / REACQUIRE_BLEND_S
                         if k >= 1.0:

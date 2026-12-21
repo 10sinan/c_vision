@@ -58,6 +58,11 @@ class PersistenceTest(unittest.TestCase):
             self.assertEqual(s.ipd_cm, 8.0)            # üst sınır
             self.assertEqual(s.focal_mult, 0.2)        # alt sınır
 
+    def test_predict_lead_default_and_clamp(self):
+        self.assertEqual(Settings().predict_lead_ms, 40.0)
+        self.assertEqual(self._load_raw('{"predict_lead_ms": 500}').predict_lead_ms, 100.0)
+        self.assertEqual(self._load_raw('{"predict_lead_ms": -5}').predict_lead_ms, 0.0)
+
     def _load_raw(self, text):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "s.json")
