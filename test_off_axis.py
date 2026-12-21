@@ -2,7 +2,7 @@
 
 import unittest
 
-from off_axis import (head_to_eye_cm, off_axis_frustum,
+from off_axis import (head_to_eye_cm, off_axis_frustum, stereo_eyes,
                       SCREEN_W_CM, SCREEN_H_CM, CAMERA_OFFSET_Y_CM)
 
 
@@ -47,6 +47,16 @@ class FrustumTest(unittest.TestCase):
     def test_zero_depth_does_not_crash(self):
         off_axis_frustum((0.0, 0.0, 0.0), 1.0, 300.0)
 
+
+
+class StereoEyesTest(unittest.TestCase):
+    def test_eyes_are_ipd_apart_and_centered_on_eye(self):
+        left, right = stereo_eyes((2.0, 11.0, 60.0), 6.3)
+        self.assertAlmostEqual(right[0] - left[0], 6.3)
+        self.assertAlmostEqual((left[0] + right[0]) / 2.0, 2.0)
+        self.assertLess(left[0], right[0])            # sol göz solda
+        self.assertEqual((left[1], left[2]), (11.0, 60.0))
+        self.assertEqual((right[1], right[2]), (11.0, 60.0))
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@ Tuşlar:
   Aşağı / Yukarı Kamera ofseti (ekran merkezinden yukarı) -/+ 0.5 cm
   - / +          Titreme yumuşatma: daha pürüzsüz / daha hızlı tepki
   , / .          Hareket gücü -/+ 0.25 (1 = gerçek ölçü; büyüdükçe baş hareketi daha çok etki eder)
+  3              Kırmızı-mavi gözlükle 3B (anaglif) aç/kapa; sol cam kırmızı
   9 / 0          İleri tahmin -/+ 10 ms (kamera + ekran gecikmesini karşılar; 0 = kapalı)
   R              Kalibrasyonu (ve model görünümünü) varsayılana döndür
 
@@ -51,7 +52,7 @@ from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, DROPFILE, K_F12, K_ESCAPE
                            K_LEFT, K_RIGHT, K_UP, K_DOWN, K_r, K_MINUS, K_PLUS,
                            K_EQUALS, K_KP_MINUS, K_KP_PLUS, K_l, K_c, K_PAGEUP,
                            K_PAGEDOWN, K_w, K_s, K_a, K_d, K_t, K_g, K_m, K_p, K_k, K_v, K_e, K_LEFTBRACKET, K_RIGHTBRACKET, K_o, K_j,
-                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
+                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, K_3, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
 
 from head_tracker import HeadTracker
 from tracker_thread import TrackerThread
@@ -229,6 +230,7 @@ def main():
         Row("Eğim", "step", press(K_t, K_g), lambda: f"{renderer.pitch:+.0f}°", has_model),
         Row("Oda çizgileri", "toggle", press(K_l), lambda: renderer.show_room),
         Row("Hareket gücü", "step", press(K_PERIOD, K_COMMA), lambda: f"{gain:.2f} kat"),
+        Row("3B gözlük (kırmızı-mavi)", "toggle", press(K_3), lambda: settings.stereo >= 0.5),
         Row("İleri tahmin", "step", press(K_0, K_9), lambda: f"{settings.predict_lead_ms:.0f} ms"),
         Row("Yumuşatma", "step", press(K_MINUS, K_PLUS), lambda: f"{smooth:.2f}"),
         Row("Odak çarpanı", "step", press(K_RIGHT, K_LEFT), lambda: f"{focal_mult:.2f}"),
@@ -278,6 +280,7 @@ def main():
                         smooth = min(8.0, smooth * 1.25)    # daha pürüzsüz
                     elif k == K_PERIOD: gain = min(6.0, gain + 0.25)
                     elif k == K_COMMA: gain = max(0.5, gain - 0.25)
+                    elif k == K_3: settings.stereo = 0.0 if settings.stereo >= 0.5 else 1.0
                     elif k == K_0: settings.predict_lead_ms = min(100.0, settings.predict_lead_ms + 10.0)
                     elif k == K_9: settings.predict_lead_ms = max(0.0, settings.predict_lead_ms - 10.0)
                     elif k == K_p:
@@ -393,7 +396,8 @@ def main():
                 eye = amplify_eye(head_to_eye_cm(x_n, y_n, z, FRAME_W, FRAME_H, focal_px, cam_offset),
                                   1.0 if use_mouse else gain, cam_offset)   # fare zaten tüm aralığı gezer
 
-            renderer.draw(eye, dt, present=False)
+            renderer.draw(eye, dt, present=False,
+                          stereo_ipd_cm=settings.ipd_cm if settings.stereo >= 0.5 else None)
             if recorder.active:
                 # Kare, ekrana basılmadan ve panel çizilmeden ÖNCE okunur (flip sonrası arka tampon
                 # tanımsız; panel videoya girmesin)
