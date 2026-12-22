@@ -15,6 +15,7 @@ Tuşlar:
   9 / 0          İleri tahmin -/+ 10 ms (kamera + ekran gecikmesini karşılar; 0 = kapalı)
   R              Kalibrasyonu (ve model görünümünü) varsayılana döndür
 
+  Y              "Kayıp Ateşböcekleri" oyununu başlat/bitir (yalnızca forest.glb açıkken)
   M              Sahne seçim menüsüne dön
   P              Ayarlar (ekran boyutu, kamera konumu, göz mesafesi)
   K              Mesafe kalibrasyonu (kamera varken)
@@ -52,7 +53,7 @@ from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, DROPFILE, K_F12, K_ESCAPE
                            K_LEFT, K_RIGHT, K_UP, K_DOWN, K_r, K_MINUS, K_PLUS,
                            K_EQUALS, K_KP_MINUS, K_KP_PLUS, K_l, K_c, K_PAGEUP,
                            K_PAGEDOWN, K_w, K_s, K_a, K_d, K_t, K_g, K_m, K_p, K_k, K_v, K_e, K_LEFTBRACKET, K_RIGHTBRACKET, K_o, K_j,
-                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, K_3, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
+                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, K_3, K_y, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
 
 from head_tracker import HeadTracker
 from tracker_thread import TrackerThread
@@ -69,6 +70,7 @@ from recorder import Recorder
 from panel import Panel, Row, Notice
 from model_loader import is_supported_model, unsupported_message
 from screenshot import save_screenshot
+from game import FireflyGame, GAME_VIEW, STORY, HOLD_S, is_game_model
 
 FRAME_W, FRAME_H = 640, 480
 # One Euro filtre ayarları, bileşen başına (x_n, y_n, z_cm).
@@ -85,6 +87,11 @@ NEUTRAL_Z_CM = 60.0
 FACE_LOST_TIMEOUT_S = 1.0     # bu süreden sonra merkeze dönüş başlar
 RETURN_TAU_S = 0.55           # merkeze dönüş zaman sabiti (kare hızından bağımsız)
 REACQUIRE_BLEND_S = 0.25      # yüz geri gelince eski konumdan yenisine yumuşak geçiş süresi
+GAME_STALE_S = 0.3            # ölçüm bundan eskiyse oyun bekler (donmuş konumla böcek yakalanmasın)
+STORY_S = 8.0                 # hikâye cümlesinin ekranda kalma süresi
+# Oyunda kilitli tuşlar: görünüm değişirse saklanma yerleri bozulur
+GAME_LOCKED_KEYS = (K_e, K_j, K_n, K_o, K_LEFTBRACKET, K_RIGHTBRACKET, K_l, K_c, K_b, K_u, K_w, K_s, K_a, K_d,
+                    K_t, K_g, K_PAGEUP, K_PAGEDOWN, K_r)
 HUD_INTERVAL_S = 0.25         # pencere başlığındaki FPS/poz bilgisi bu aralıkla yenilenir
 
 
@@ -201,6 +208,7 @@ def main():
     recorder = Recorder()
     last_saved = None     # son kaydedilen video yolu (başlıkta gösterilir)
     eye = (0.0, cam_offset, NEUTRAL_Z_CM)
+    game = None           # açık oyun (FireflyGame) ya da None
     shot_requested = False   # F12: kare bir sonraki çizimde, panel çizilmeden önce kaydedilir
 
     # Ayar paneli: her satır ilgili klavye tuşunu "basar", böylece tuşlarla tek bir kod yolu paylaşılır.
@@ -211,24 +219,27 @@ def main():
         return change
 
     has_model = lambda: renderer.model_list is not None
+    free_view = lambda: has_model() and game is None   # oyun sırasında görünüm kilitli
     panel = Panel([
-        Row("Işık görünümü", "step", press(K_o, K_o, KMOD_SHIFT), lambda: LOOKS[renderer.look]["name"], has_model),
+        Row("Oyun: Kayıp Ateşböcekleri", "toggle", press(K_y), lambda: game is not None,
+            lambda: is_game_model(renderer.model_path)),
+        Row("Işık görünümü", "step", press(K_o, K_o, KMOD_SHIFT), lambda: LOOKS[renderer.look]["name"], free_view),
         Row("Gölgeler", "toggle", press(K_j), lambda: renderer.shadows,
-            lambda: has_model() and renderer.sh.available),
-        Row("Efektler", "toggle", press(K_e), lambda: renderer.effects, has_model),
-        Row("Efekt türü", "step", press(K_n, K_n, KMOD_SHIFT), lambda: KIND_NAMES[renderer.fx_kind], has_model),
+            lambda: free_view() and renderer.sh.available),
+        Row("Efektler", "toggle", press(K_e), lambda: renderer.effects, free_view),
+        Row("Efekt türü", "step", press(K_n, K_n, KMOD_SHIFT), lambda: KIND_NAMES[renderer.fx_kind], free_view),
         Row("Efekt yoğunluğu", "step", press(K_RIGHTBRACKET, K_LEFTBRACKET),
-            lambda: f"{renderer.fx_density:.2f}", has_model),
-        Row("Oda (duvarlı kutu)", "toggle", press(K_u), lambda: renderer.room, has_model),
+            lambda: f"{renderer.fx_density:.2f}", free_view),
+        Row("Oda (duvarlı kutu)", "toggle", press(K_u), lambda: renderer.room, free_view),
         Row("Öne çıkar (etrafına bak)", "toggle", press(K_b), lambda: renderer.popout,
-            lambda: has_model() and not renderer.room),
+            lambda: free_view() and not renderer.room),
         Row("Ekranı doldur", "toggle", press(K_c), lambda: renderer.cover,
-            lambda: has_model() and not renderer.room),
-        Row("Boyut", "step", press(K_PAGEUP, K_PAGEDOWN), lambda: f"%{renderer.model_scale * 100:.0f}", has_model),
-        Row("Yakınlık", "step", press(K_w, K_s), lambda: f"{renderer.depth:+.0f} cm", has_model),
-        Row("Döndürme", "step", press(K_d, K_a), lambda: f"{renderer.yaw:+.0f}°", has_model),
-        Row("Eğim", "step", press(K_t, K_g), lambda: f"{renderer.pitch:+.0f}°", has_model),
-        Row("Oda çizgileri", "toggle", press(K_l), lambda: renderer.show_room),
+            lambda: free_view() and not renderer.room),
+        Row("Boyut", "step", press(K_PAGEUP, K_PAGEDOWN), lambda: f"%{renderer.model_scale * 100:.0f}", free_view),
+        Row("Yakınlık", "step", press(K_w, K_s), lambda: f"{renderer.depth:+.0f} cm", free_view),
+        Row("Döndürme", "step", press(K_d, K_a), lambda: f"{renderer.yaw:+.0f}°", free_view),
+        Row("Eğim", "step", press(K_t, K_g), lambda: f"{renderer.pitch:+.0f}°", free_view),
+        Row("Oda çizgileri", "toggle", press(K_l), lambda: renderer.show_room, lambda: game is None),
         Row("Hareket gücü", "step", press(K_PERIOD, K_COMMA), lambda: f"{gain:.2f} kat"),
         Row("3B gözlük (kırmızı-mavi)", "toggle", press(K_3), lambda: settings.stereo >= 0.5),
         Row("İleri tahmin", "step", press(K_0, K_9), lambda: f"{settings.predict_lead_ms:.0f} ms"),
@@ -240,7 +251,7 @@ def main():
         Row("Sahne menüsü", "action", press(K_m)),
         Row("Ekran ve göz ayarları", "action", press(K_p)),
     ] + ([Row("Mesafe kalibrasyonu", "action", press(K_k))] if tracker else []) + [
-        Row("Varsayılana dön", "action", press(K_r)),
+        Row("Varsayılana dön", "action", press(K_r), None, lambda: game is None),
     ])
     running = True
     try:
@@ -256,6 +267,7 @@ def main():
                     if is_supported_model(e.file):
                         menu.show_loading(e.file)
                         load_or_warn(e.file)
+                        game = None    # load_model oyun görünümünü de kapatır
                         clock.tick()   # yükleme süresi dt'ye eklenmesin
                     else:
                         notice.show(unsupported_message(e.file), time.monotonic(), error=True)
@@ -266,6 +278,19 @@ def main():
                 elif e.type == KEYDOWN:
                     k = e.key
                     if k in (K_ESCAPE, K_q): running = False
+                    elif game and k in GAME_LOCKED_KEYS:
+                        notice.show("Oyun sırasında görünüm kilitli (Y: oyundan çık)", time.monotonic())
+                    elif k == K_y:
+                        if game:
+                            game = None
+                            renderer.end_game_view()
+                            notice.show("Oyun kapandı", time.monotonic())
+                        elif is_game_model(renderer.model_path):
+                            game = FireflyGame()
+                            renderer.begin_game_view(GAME_VIEW)
+                            notice.show(STORY[0], time.monotonic(), duration=STORY_S)
+                        else:
+                            notice.show("Oyun için önce orman sahnesini (forest.glb) aç", time.monotonic())
                     elif k == K_TAB: panel.open = not panel.open
                     elif k == K_f: pygame.display.toggle_fullscreen()
                     elif k == K_h: hud = not hud
@@ -315,6 +340,7 @@ def main():
                     elif k == K_m:
                         if not pick_and_load(renderer.model_path):
                             running = False
+                        game = None    # sahne yeniden yüklendi
                         clock.tick()   # menüde geçen süre dt'ye eklenmesin
                     elif k == K_l: renderer.show_room = not renderer.show_room
                     elif k == K_c: renderer.cover = not renderer.cover
@@ -396,8 +422,17 @@ def main():
                 eye = amplify_eye(head_to_eye_cm(x_n, y_n, z, FRAME_W, FRAME_H, focal_px, cam_offset),
                                   1.0 if use_mouse else gain, cam_offset)   # fare zaten tüm aralığı gezer
 
+            if game:
+                renderer.light = game.light
+                renderer.firefly = (None if game.done else
+                                    (game.target, game.hint(eye[0]), min(1.0, game.hold / HOLD_S)))
             renderer.draw(eye, dt, present=False,
                           stereo_ipd_cm=settings.ipd_cm if settings.stereo >= 0.5 else None)
+            if game:
+                fresh = use_mouse or time.monotonic() - last_ok_t <= GAME_STALE_S
+                story = game.update(dt, renderer.firefly_visible, fresh)
+                if story:
+                    notice.show(story, time.monotonic(), duration=STORY_S)
             if recorder.active:
                 # Kare, ekrana basılmadan ve panel çizilmeden ÖNCE okunur (flip sonrası arka tampon
                 # tanımsız; panel videoya girmesin)

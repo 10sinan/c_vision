@@ -37,6 +37,7 @@ python main.py --mouse    # kamerasız: fare = baş
 | Tuş | Ne yapar |
 |---|---|
 | `Tab` | Ayar paneli |
+| `Y` | "Kayıp Ateşböcekleri" oyunu (orman sahnesinde) |
 | `M` | Sahne menüsü |
 | `W` `A` `S` `D` | Yaklaştır / döndür |
 | `J` | Gölgeler |
@@ -58,6 +59,7 @@ Tam liste: [`main.py`](main.py) başındaki açıklama.
 | `signal_filter.py` | Titremeyi yumuşatır, hatalı ölçümleri atar |
 | `off_axis.py` | "Pencere" matematiği |
 | `renderer.py` | Sahneyi çizer |
+| `game.py` | Ateşböceği oyununun kuralları ve hikâyesi |
 | `shadows.py` | Gölgeler |
 | `effects.py` | Yaprak, yağmur, kar, ateşböceği |
 | `model_loader.py` | 3B modelleri yükler |

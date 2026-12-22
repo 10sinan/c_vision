@@ -73,3 +73,18 @@ def off_axis_frustum(eye, near, far,
             (-screen_h / 2.0 - ey) * k,
             (screen_h / 2.0 - ey) * k,
             near, far)
+
+
+def project_to_window(point, eye, near, far, screen_w=SCREEN_W_CM, screen_h=SCREEN_H_CM):
+    """
+    Dünya noktasının (cm) off_axis_frustum ile çizilen karedeki yeri.
+    :return: (u, v, derinlik): u soldan, v alttan 0..1; derinlik, GL derinlik tamponundaki değer (0..1).
+             Nokta gözün arkasındaysa None.
+    """
+    d = eye[2] - point[2]
+    if d <= near:
+        return None
+    l, r, b, t, n, f = off_axis_frustum(eye, near, far, screen_w, screen_h)
+    u = ((point[0] - eye[0]) * n / d - l) / (r - l)
+    v = ((point[1] - eye[1]) * n / d - b) / (t - b)
+    return u, v, f / (f - n) * (1.0 - n / d)

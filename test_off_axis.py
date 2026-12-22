@@ -2,7 +2,7 @@
 
 import unittest
 
-from off_axis import (head_to_eye_cm, off_axis_frustum, stereo_eyes,
+from off_axis import (head_to_eye_cm, off_axis_frustum, stereo_eyes, project_to_window,
                       SCREEN_W_CM, SCREEN_H_CM, CAMERA_OFFSET_Y_CM)
 
 
@@ -57,6 +57,26 @@ class StereoEyesTest(unittest.TestCase):
         self.assertLess(left[0], right[0])            # sol göz solda
         self.assertEqual((left[1], left[2]), (11.0, 60.0))
         self.assertEqual((right[1], right[2]), (11.0, 60.0))
+
+class ProjectToWindowTest(unittest.TestCase):
+    def test_screen_plane_points_stay_put_for_any_eye(self):
+        # Ekran düzlemindeki (z=0) nokta baş nerede olursa olsun aynı pikselde kalır
+        for eye in ((0.0, 0.0, 60.0), (12.0, 8.0, 45.0)):
+            u, v, _ = project_to_window((SCREEN_W_CM / 4, -SCREEN_H_CM / 2, 0.0), eye, 1.0, 2000.0)
+            self.assertAlmostEqual(u, 0.75)
+            self.assertAlmostEqual(v, 0.0)
+
+    def test_depth_range_and_order(self):
+        eye = (0.0, 0.0, 60.0)
+        near, mid, far = (project_to_window((0, 0, z), eye, 1.0, 2000.0)[2] for z in (58.999, -20.0, -1940.0))
+        self.assertAlmostEqual(near, 0.0, places=2)
+        self.assertLess(near, mid)
+        self.assertLess(mid, far)
+        self.assertAlmostEqual(far, 1.0)
+
+    def test_behind_eye_is_none(self):
+        self.assertIsNone(project_to_window((0, 0, 61.0), (0, 0, 60.0), 1.0, 2000.0))
+
 
 if __name__ == "__main__":
     unittest.main()
