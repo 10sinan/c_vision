@@ -115,6 +115,12 @@ class NoticeTest(unittest.TestCase):
         n.show("ikinci", now=3.0)
         self.assertEqual(n.text(P.Notice.DURATION_S + 1.0), "ikinci")
 
+    def test_custom_duration(self):
+        n = P.Notice()
+        n.show("uzun hikâye", now=0.0, duration=8.0)
+        self.assertEqual(n.text(7.9), "uzun hikâye")
+        self.assertIsNone(n.text(8.0))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -201,8 +201,8 @@ class Notice:
         self._cache_key = None
         self._cache = None
 
-    def show(self, text, now, error=False):
-        self._text, self._until, self._error = text, now + self.DURATION_S, error
+    def show(self, text, now, error=False, duration=DURATION_S):
+        self._text, self._until, self._error = text, now + duration, error
 
     def text(self, now):
         """:return: şu an gösterilecek metin ya da süresi dolduysa None"""
