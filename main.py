@@ -59,7 +59,7 @@ from head_tracker import HeadTracker
 from tracker_thread import TrackerThread
 import time
 
-from signal_filter import PoseNormalizer, OneEuroFilter, OutlierGate, decay_toward, blend
+from signal_filter import PoseNormalizer, MotionFilter, OutlierGate, decay_toward, blend
 from off_axis import head_to_eye_cm, amplify_eye
 from settings import Settings, nearest_aspect_index, ASPECT_PRESETS
 from renderer import Renderer, LOOKS
@@ -73,14 +73,13 @@ from screenshot import save_screenshot
 from game import FireflyGame, GAME_VIEW, STORY, is_game_model
 
 FRAME_W, FRAME_H = 640, 480
-# One Euro filtre ayarları, bileşen başına (x_n, y_n, z_cm).
-# Ölçüm: Z (IPD'den) kare başına ~1.2 cm gürültülü, X/Y ise <1 piksel -> Z daha güçlü filtrelenir.
-FILTER_MIN_CUTOFF = (1.0, 1.0, 0.3)   # Hz; düşük = daha pürüzsüz, daha gecikmeli
-FILTER_BETA = (3.0, 3.0, 0.05)        # hıza tepki; yüksek = hızlı harekette daha az gecikme
-# Hız tahmini filtresi (Hz). Simülasyon (0.7 Hz baş sallama, 30 Hz kamera): 1 -> 3 Hz hareket
-# hatasını ~1/3 azaltır; durgun titreme artar ama ~0.2 kamera pikselinin altında kalır.
-FILTER_D_CUTOFF = 3.0
-PREDICT_HORIZON_S = 0.05              # ölçümler arası hareket tahmini en fazla bu kadar ileri
+# Filtre hafızası (sn), bileşen başına (x_n, y_n, z_cm); büyük = daha pürüzsüz, daha gecikmeli.
+# Gerçek kamera ölçümüyle seçildi (dururken ~0.09 piksel, Z ~0.1 cm gürültü): eski One Euro filtresi
+# hızı fazla kestirip hareket ederken görüntüyü her karede ~2 piksel titretiyordu.
+FILTER_TAU_S = (0.04, 0.04, 0.15)
+SHOW_TAU_S = 0.02                     # çizilen konumun son yumuşatması; gecikmesi ileri tahmine eklenir
+PREDICT_HORIZON_S = 0.1               # ölçümden en fazla bu kadar ileri tahmin; ölçümler ~30-65 ms yaşında
+                                      # gelir, daha kısa ufuk görüntüyü ölçümler arasında durdurup titretir
 PREDICT_FADE_S = 0.15                 # ölçüm gecikirse tahmin bu zaman sabitiyle söner
 PREDICT_AXES = (0, 1)                 # yalnızca X/Y tahmin edilir; Z gürültülü olduğu için hariç
 NEUTRAL_Z_CM = 60.0
@@ -190,9 +189,10 @@ def main():
                 quit_early()
                 return
     clock = pygame.time.Clock()
-    filt = OneEuroFilter(FILTER_MIN_CUTOFF, FILTER_BETA, d_cutoff=FILTER_D_CUTOFF)
+    filt = MotionFilter(FILTER_TAU_S)
+    shown = None          # son çizilen (x_n, y_n, z): filtre çıktısının yumuşatılmış hali
     gate = OutlierGate()
-    smooth = 1.0          # +/- ile değişen yumuşatma çarpanı (min_cutoff'a bölünür)
+    smooth = 1.0          # +/- ile değişen yumuşatma çarpanı (filtre hafızasıyla çarpılır)
     last_seq = -1
     last_ok_t = float("-inf")   # son kabul edilen ölçümün zamanı
     lost = True                 # yüz kayıp mı (merkeze dönüş sürüyor)
@@ -368,7 +368,7 @@ def main():
 
             focal_px = FRAME_W * focal_mult
             status = "takip"
-            filt.min_cutoff = [c / smooth for c in FILTER_MIN_CUTOFF]
+            filt.tau = [c * smooth for c in FILTER_TAU_S]
 
             if use_mouse:
                 mx, my = pygame.mouse.get_pos()
@@ -412,19 +412,19 @@ def main():
 
             if filt.state is not None:
                 if use_mouse or status != "takip":
-                    x_n, y_n, z = filt.state
+                    shown = filt.state
                 else:
                     now = time.monotonic()
-                    x_n, y_n, z = filt.predict(now, PREDICT_HORIZON_S, PREDICT_AXES,
-                                               fade=PREDICT_FADE_S,
-                                               lead=settings.predict_lead_ms / 1000.0)
+                    target = filt.predict(now, PREDICT_HORIZON_S, PREDICT_AXES, fade=PREDICT_FADE_S,
+                                          lead=settings.predict_lead_ms / 1000.0 + SHOW_TAU_S)
                     if blend_from is not None:
                         k = (now - blend_t0) / REACQUIRE_BLEND_S
                         if k >= 1.0:
                             blend_from = None
                         else:
-                            x_n, y_n, z = blend(blend_from, (x_n, y_n, z), k)
-                eye = amplify_eye(head_to_eye_cm(x_n, y_n, z, FRAME_W, FRAME_H, focal_px, cam_offset),
+                            target = blend(blend_from, target, k)
+                    shown = decay_toward(shown or target, target, dt, SHOW_TAU_S)
+                eye = amplify_eye(head_to_eye_cm(*shown, FRAME_W, FRAME_H, focal_px, cam_offset),
                                   1.0 if use_mouse else gain, cam_offset)   # fare zaten tüm aralığı gezer
 
             renderer.draw(eye, dt, present=False,
