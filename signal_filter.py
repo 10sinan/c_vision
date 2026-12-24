@@ -110,31 +110,23 @@ class EMAFilter:
         self.state = None
 
 
-class OneEuroFilter:
+class MotionFilter:
     """
-    One Euro filtresi (Casiez ve ark., 2012) - hıza duyarlı alçak geçiren filtre.
+    Sabit hız varsayan takip filtresi (kritik sönümlü alfa-beta).
 
-    Baş sabitken kesim frekansı düşük kalır -> titreme güçlü bastırılır.
-    Baş hızlandıkça kesim frekansı yükselir -> gecikme azalır.
-      fc = min_cutoff + beta * |filtrelenmiş hız|
-      alpha = 1 / (1 + 1 / (2*pi*fc*dt))
+    Konumla birlikte hızı da kestirir: her ölçümde önce konumu kendi hızıyla ilerletir, sonra ölçümle
+    arasındaki farkın bir kısmını konuma, bir kısmını hıza ekler. Hız doğru kestirildiği için sabit hızda
+    geride kalmaz ve ileri tahmin her ölçümde geri çekilmez (30 Hz kamera, 60 Hz çizimde titreme yapmaz).
 
-    Vektör için bileşen bazında; min_cutoff ve beta bileşen başına ayrı verilebilir
-    (ör. Z derinliği X/Y'den daha gürültülü olduğu için daha güçlü filtrelenir).
+    tau: bileşen başına hafıza (sn); büyük = daha pürüzsüz, hız değişimine daha yavaş uyar.
     update() yalnızca YENİ ölçümlerle ve ölçüm zaman damgasıyla çağrılmalıdır.
     """
 
-    def __init__(self, min_cutoff, beta, d_cutoff=1.0):
-        self.min_cutoff = list(min_cutoff)
-        self.beta = list(beta)
-        self.d_cutoff = d_cutoff
+    def __init__(self, tau):
+        self.tau = list(tau)
         self.state = None
         self._dx = None
         self._t = None
-
-    @staticmethod
-    def _alpha(cutoff, dt):
-        return 1.0 / (1.0 + 1.0 / (2.0 * math.pi * cutoff * dt))
 
     def update(self, values, t):
         values = tuple(values)
@@ -145,14 +137,12 @@ class OneEuroFilter:
         if dt <= 0:
             return self.state
         self._t = t
-        a_d = self._alpha(self.d_cutoff, dt)
         new_state, new_dx = [], []
-        for i, (x, s, dx_prev) in enumerate(zip(values, self.state, self._dx)):
-            dx = a_d * ((x - s) / dt) + (1.0 - a_d) * dx_prev
-            fc = self.min_cutoff[i] + self.beta[i] * abs(dx)
-            a = self._alpha(fc, dt)
-            new_state.append(a * x + (1.0 - a) * s)
-            new_dx.append(dx)
+        for x, s, dx, tau in zip(values, self.state, self._dx, self.tau):
+            k = math.exp(-dt / tau)               # eski bilginin ağırlığı
+            guess = s + dx * dt
+            new_state.append(guess + (1.0 - k * k) * (x - guess))
+            new_dx.append(dx + (1.0 - k) ** 2 * (x - guess) / dt)
         self.state, self._dx = tuple(new_state), tuple(new_dx)
         return self.state
 

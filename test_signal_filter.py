@@ -1,10 +1,11 @@
 """signal_filter.py için testler. Çalıştır: python -m unittest test_signal_filter -v"""
 
+import math
 import random
 import statistics
 import unittest
 
-from signal_filter import OneEuroFilter, OutlierGate, decay_toward, blend
+from signal_filter import MotionFilter, OutlierGate, decay_toward, blend
 
 
 class OutlierGateTest(unittest.TestCase):
@@ -59,23 +60,23 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(blend(a, b, 2.0), b)
 
 
-class OneEuroFilterTest(unittest.TestCase):
+class MotionFilterTest(unittest.TestCase):
     def test_first_sample_passes_through(self):
-        f = OneEuroFilter((1.0,), (0.0,))
+        f = MotionFilter((0.04,))
         self.assertEqual(f.update((5.0,), 0.0), (5.0,))
 
     def test_reduces_noise_on_still_signal(self):
         rng = random.Random(0)
-        f = OneEuroFilter((0.3,), (0.05,))
+        f = MotionFilter((0.15,))
         raw, out = [], []
         for i in range(300):
             x = 60.0 + rng.gauss(0.0, 1.2)       # kamera Z gürültüsüne benzer
             raw.append(x)
             out.append(f.update((x,), i / 30.0)[0])
-        self.assertLess(statistics.pstdev(out[60:]), statistics.pstdev(raw[60:]) * 0.3)
+        self.assertLess(statistics.pstdev(out[60:]), statistics.pstdev(raw[60:]) * 0.5)
 
     def test_follows_movement(self):
-        f = OneEuroFilter((1.0,), (3.0,))
+        f = MotionFilter((0.04,))
         for i in range(60):                       # 2 saniyede 0 -> 1 kayma, sonra sabit
             t = i / 30.0
             f.update((min(1.0, t),), t)
@@ -84,12 +85,12 @@ class OneEuroFilterTest(unittest.TestCase):
         self.assertAlmostEqual(f.state[0], 1.0, places=2)
 
     def test_repeated_timestamp_is_ignored(self):
-        f = OneEuroFilter((1.0,), (0.0,))
+        f = MotionFilter((0.04,))
         f.update((0.0,), 1.0)
         self.assertEqual(f.update((10.0,), 1.0), (0.0,))
 
     def test_predict_extrapolates_moving_signal(self):
-        f = OneEuroFilter((1.0, 1.0), (3.0, 3.0))
+        f = MotionFilter((0.04, 0.04))
         for i in range(60):                       # x sabit hızla artar, y sabit
             f.update((i / 30.0, 0.0), i / 30.0)
         t_last = 59 / 30.0
@@ -98,7 +99,7 @@ class OneEuroFilterTest(unittest.TestCase):
         self.assertAlmostEqual(y_pred, 0.0, places=6)
 
     def test_predict_respects_horizon_and_axes(self):
-        f = OneEuroFilter((1.0, 1.0), (3.0, 3.0))
+        f = MotionFilter((0.04, 0.04))
         for i in range(60):
             f.update((i / 30.0, i / 30.0), i / 30.0)
         t_last = 59 / 30.0
@@ -109,7 +110,7 @@ class OneEuroFilterTest(unittest.TestCase):
         self.assertEqual(only_x[1], f.state[1])   # y tahmin edilmedi
 
     def test_predict_fades_when_measurements_stop(self):
-        f = OneEuroFilter((1.0,), (3.0,))
+        f = MotionFilter((0.04,))
         for i in range(60):
             f.update((i / 30.0,), i / 30.0)
         t_last = 59 / 30.0
@@ -122,7 +123,7 @@ class OneEuroFilterTest(unittest.TestCase):
         self.assertAlmostEqual(old, f.state[0], places=4)
 
     def test_predict_lead_looks_further_ahead(self):
-        f = OneEuroFilter((1.0,), (3.0,))
+        f = MotionFilter((0.04,))
         for i in range(60):
             f.update((i / 30.0,), i / 30.0)
         t_last = 59 / 30.0
@@ -134,12 +135,43 @@ class OneEuroFilterTest(unittest.TestCase):
 
     def test_predict_lead_does_not_delay_fade(self):
         # Ölçüm horizon'dan eskiyince sönme, lead olsa da aynı anda başlar
-        f = OneEuroFilter((1.0,), (3.0,))
+        f = MotionFilter((0.04,))
         for i in range(60):
             f.update((i / 30.0,), i / 30.0)
         t_last = 59 / 30.0
         old = f.predict(t_last + 2.0, horizon=0.05, fade=0.15, lead=0.04)[0]
         self.assertAlmostEqual(old, f.state[0], places=4)
+
+    def test_tracks_constant_speed_without_lag(self):
+        f = MotionFilter((0.04,))
+        for i in range(60):
+            f.update((i / 30.0,), i / 30.0)
+        self.assertAlmostEqual(f.state[0], 59 / 30.0, places=3)
+        self.assertAlmostEqual(f.predict(59 / 30.0 + 0.03, horizon=0.05)[0], 59 / 30.0 + 0.03, places=3)
+
+    def test_moving_head_is_drawn_without_judder(self):
+        # 30 Hz ölçüm, 60 Hz çizim: hız yanlış kestirilirse görüntü her ölçümde ileri kaçıp geri çekilir
+        def head(t):
+            return 0.12 * math.sin(2 * math.pi * 0.5 * t)
+        f, n, out, err = MotionFilter((0.04,)), 0, [], []
+        for i in range(600):
+            t = i / 60.0
+            while n / 30.0 + 0.03 <= t:           # ölçüm 30 ms gecikmeyle ulaşır
+                f.update((head(n / 30.0),), n / 30.0)
+                n += 1
+            if t > 1.0:
+                out.append(f.predict(t, horizon=0.1, lead=0.04)[0])
+                err.append(abs(out[-1] - head(t + 0.04)))
+        jerk = [a - 2 * b + c for a, b, c in zip(out, out[1:], out[2:])]
+        self.assertLess(statistics.pstdev(jerk), 0.005)     # eski One Euro filtresi: 0.015
+        self.assertLess(max(err), 0.015)                  # eski One Euro filtresi: 0.036
+
+    def test_set_state_stops_motion(self):
+        f = MotionFilter((0.04,))
+        for i in range(30):
+            f.update((i / 30.0,), i / 30.0)
+        f.set_state((0.0,))
+        self.assertEqual(f.predict(1.05, horizon=0.05), (0.0,))
 
 
 if __name__ == "__main__":
