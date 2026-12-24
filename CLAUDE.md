@@ -3,11 +3,9 @@
 ## Proje
 Webcam ile baş takibi yapan gerçek zamanlı 3B paralaks ("ekran bir pencere" yanılsaması). MediaPipe yüz
 noktalarından göz konumu (cm) çıkarılır, off-axis `glFrustum` ile ekranın arkasındaki oda/model gerçek
-derinlikte görünür. Python 3, OpenCV, MediaPipe (<1.0), pygame-ce, PyOpenGL (sabit boru hattı + GLSL 1.20
-gölge), numpy, trimesh. Kod yorumları ve arayüz metinleri Türkçe.
+derinlikte görünür. PyOpenGL sabit boru hattı + GLSL 1.20 gölge. Kod yorumları ve arayüz metinleri Türkçe.
 
 ## Komutlar
-- Kurulum: `python -m venv venv && source venv/bin/activate && pip install -r requirements.txt`
 - Çalıştır: `python main.py` (kamera) · `python main.py --mouse` (kamerasız, fare = baş)
   · `python main.py --mouse --model forest.glb` (menüyü atlar). Tuşlar `main.py` docstring'inde.
 - Test: `python -m unittest discover -p "test_*.py"` · tek test: `python -m unittest test_off_axis`
@@ -15,16 +13,8 @@ gölge), numpy, trimesh. Kod yorumları ve arayüz metinleri Türkçe.
 - Ekrana bakmadan çizim kontrolü: `pygame.display.flip`'i no-op yap, `draw(..., present=False)`,
   sonra `renderer.grab_frame()` (GL_BACK okur; bu Wayland kurulumunda GL_FRONT siyah döner).
 
-## Yapı (veri akışı)
-1. `head_tracker.py` — kamera + MediaPipe → `{x_px, y_px, z_cm}`. Göz merkezi göz köşelerinden
-   (33/133, 362/263), iris değil (bakışla oynar). Z, göz arası mesafeden (pinhole) gelir.
-2. `tracker_thread.py` — kamera arka planda; döngü `latest_measurement()` → `(pose, stamp, seq)`.
-3. `signal_filter.py` — normalizasyon, `OneEuroFilter` (+ X/Y tahmini), aykırı değer kapısı.
-4. `off_axis.py` — saf matematik: göz cm konumu, asimetrik frustum, `amplify_eye`.
-5. `model_loader.py` — .glb/.gltf (trimesh) ve .obj → parça listesi; .glb `.cache/` önbelleği.
-6. `renderer.py` — çizim; `shadows.py` gölge haritası; `effects.py` prosedürel efektler.
-7. `main.py` — hepsini bağlar; `menu.py`, `panel.py`, `settings.py`, `calibration.py`,
-   `recorder.py`, `thumbnails.py`, `room_grid.py` yardımcılar. `stageN_demo.py`: eski adımlar, bağımsız.
+## Yapı
+Dosyaların görevleri README'deki "Dosyalar" tablosunda.
 Koordinatlar: ekran z=0 merkezde, oda z<0, izleyici z>0, X sağ, Y yukarı, birim cm.
 
 ## Kurallar ve kalıplar
@@ -40,6 +30,7 @@ Koordinatlar: ekran z=0 merkezde, oda z<0, izleyici z>0, X sağ, Y yukarı, biri
   (`.thumbs/`, `.cache/`). Yükleyici çıktısı değişirse `model_loader.CACHE_VERSION` artırılmalı.
 
 ## Dikkat
+- Göz merkezi göz köşelerinden (33/133, 362/263) alınır, iristen değil: iris bakışla oynar.
 - Aynı `focal_px` (= `FRAME_W * focal_mult`) hem Z tahmininde hem X/Y dönüşümünde kullanılmalı.
 - Filtre yalnızca yeni kamera ölçümünde (~30 Hz, ölçüm zamanıyla) güncellenir, her karede değil.
 - trimesh'te `scene.dump()` kullanma (dokuları kopyalar, 85 parçalı sahnede >3.5 GB bellek).
