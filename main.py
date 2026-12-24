@@ -70,7 +70,7 @@ from recorder import Recorder
 from panel import Panel, Row, Notice
 from model_loader import is_supported_model, unsupported_message
 from screenshot import save_screenshot
-from game import FireflyGame, GAME_VIEW, STORY, HOLD_S, is_game_model
+from game import FireflyGame, GAME_VIEW, STORY, is_game_model
 
 FRAME_W, FRAME_H = 640, 480
 # One Euro filtre ayarları, bileşen başına (x_n, y_n, z_cm).
@@ -145,6 +145,8 @@ def main():
 
     def load_or_warn(path):
         """Modeli yükler; dosya bozuksa çökmeden modelsiz moda döner ve ekranda uyarı gösterir."""
+        nonlocal game
+        game = None    # load_model oyun görünümünü de kapatır
         try:
             renderer.load_model(path)
         except Exception as exc:
@@ -219,39 +221,44 @@ def main():
         return change
 
     has_model = lambda: renderer.model_list is not None
-    free_view = lambda: has_model() and game is None   # oyun sırasında görünüm kilitli
+
+    def row(label, kind, keys, value=None, enabled=None):
+        """keys: press() argümanları. Oyunda kilitli bir tuşa bağlı satır, oyun sürerken soluk çizilir."""
+        return Row(label, kind, press(*keys), value,
+                   lambda: not (game and keys[0] in GAME_LOCKED_KEYS) and (enabled is None or enabled()))
+
     panel = Panel([
-        Row("Oyun: Kayıp Ateşböcekleri", "toggle", press(K_y), lambda: game is not None,
+        row("Oyun: Kayıp Ateşböcekleri", "toggle", (K_y,), lambda: game is not None,
             lambda: is_game_model(renderer.model_path)),
-        Row("Işık görünümü", "step", press(K_o, K_o, KMOD_SHIFT), lambda: LOOKS[renderer.look]["name"], free_view),
-        Row("Gölgeler", "toggle", press(K_j), lambda: renderer.shadows,
-            lambda: free_view() and renderer.sh.available),
-        Row("Efektler", "toggle", press(K_e), lambda: renderer.effects, free_view),
-        Row("Efekt türü", "step", press(K_n, K_n, KMOD_SHIFT), lambda: KIND_NAMES[renderer.fx_kind], free_view),
-        Row("Efekt yoğunluğu", "step", press(K_RIGHTBRACKET, K_LEFTBRACKET),
-            lambda: f"{renderer.fx_density:.2f}", free_view),
-        Row("Oda (duvarlı kutu)", "toggle", press(K_u), lambda: renderer.room, free_view),
-        Row("Öne çıkar (etrafına bak)", "toggle", press(K_b), lambda: renderer.popout,
-            lambda: free_view() and not renderer.room),
-        Row("Ekranı doldur", "toggle", press(K_c), lambda: renderer.cover,
-            lambda: free_view() and not renderer.room),
-        Row("Boyut", "step", press(K_PAGEUP, K_PAGEDOWN), lambda: f"%{renderer.model_scale * 100:.0f}", free_view),
-        Row("Yakınlık", "step", press(K_w, K_s), lambda: f"{renderer.depth:+.0f} cm", free_view),
-        Row("Döndürme", "step", press(K_d, K_a), lambda: f"{renderer.yaw:+.0f}°", free_view),
-        Row("Eğim", "step", press(K_t, K_g), lambda: f"{renderer.pitch:+.0f}°", free_view),
-        Row("Oda çizgileri", "toggle", press(K_l), lambda: renderer.show_room, lambda: game is None),
-        Row("Hareket gücü", "step", press(K_PERIOD, K_COMMA), lambda: f"{gain:.2f} kat"),
-        Row("3B gözlük (kırmızı-mavi)", "toggle", press(K_3), lambda: settings.stereo >= 0.5),
-        Row("İleri tahmin", "step", press(K_0, K_9), lambda: f"{settings.predict_lead_ms:.0f} ms"),
-        Row("Yumuşatma", "step", press(K_MINUS, K_PLUS), lambda: f"{smooth:.2f}"),
-        Row("Odak çarpanı", "step", press(K_RIGHT, K_LEFT), lambda: f"{focal_mult:.2f}"),
-        Row("Kamera yüksekliği", "step", press(K_UP, K_DOWN), lambda: f"{cam_offset:.1f} cm"),
-        Row("Video kaydı", "toggle", press(K_v), lambda: recorder.active),
-        Row("Ekran görüntüsü (F12)", "action", press(K_F12)),
-        Row("Sahne menüsü", "action", press(K_m)),
-        Row("Ekran ve göz ayarları", "action", press(K_p)),
-    ] + ([Row("Mesafe kalibrasyonu", "action", press(K_k))] if tracker else []) + [
-        Row("Varsayılana dön", "action", press(K_r), None, lambda: game is None),
+        row("Işık görünümü", "step", (K_o, K_o, KMOD_SHIFT), lambda: LOOKS[renderer.look]["name"], has_model),
+        row("Gölgeler", "toggle", (K_j,), lambda: renderer.shadows,
+            lambda: has_model() and renderer.sh.available),
+        row("Efektler", "toggle", (K_e,), lambda: renderer.effects, has_model),
+        row("Efekt türü", "step", (K_n, K_n, KMOD_SHIFT), lambda: KIND_NAMES[renderer.fx_kind], has_model),
+        row("Efekt yoğunluğu", "step", (K_RIGHTBRACKET, K_LEFTBRACKET),
+            lambda: f"{renderer.fx_density:.2f}", has_model),
+        row("Oda (duvarlı kutu)", "toggle", (K_u,), lambda: renderer.room, has_model),
+        row("Öne çıkar (etrafına bak)", "toggle", (K_b,), lambda: renderer.popout,
+            lambda: has_model() and not renderer.room),
+        row("Ekranı doldur", "toggle", (K_c,), lambda: renderer.cover,
+            lambda: has_model() and not renderer.room),
+        row("Boyut", "step", (K_PAGEUP, K_PAGEDOWN), lambda: f"%{renderer.model_scale * 100:.0f}", has_model),
+        row("Yakınlık", "step", (K_w, K_s), lambda: f"{renderer.depth:+.0f} cm", has_model),
+        row("Döndürme", "step", (K_d, K_a), lambda: f"{renderer.yaw:+.0f}°", has_model),
+        row("Eğim", "step", (K_t, K_g), lambda: f"{renderer.pitch:+.0f}°", has_model),
+        row("Oda çizgileri", "toggle", (K_l,), lambda: renderer.show_room),
+        row("Hareket gücü", "step", (K_PERIOD, K_COMMA), lambda: f"{gain:.2f} kat"),
+        row("3B gözlük (kırmızı-mavi)", "toggle", (K_3,), lambda: settings.stereo >= 0.5),
+        row("İleri tahmin", "step", (K_0, K_9), lambda: f"{settings.predict_lead_ms:.0f} ms"),
+        row("Yumuşatma", "step", (K_MINUS, K_PLUS), lambda: f"{smooth:.2f}"),
+        row("Odak çarpanı", "step", (K_RIGHT, K_LEFT), lambda: f"{focal_mult:.2f}"),
+        row("Kamera yüksekliği", "step", (K_UP, K_DOWN), lambda: f"{cam_offset:.1f} cm"),
+        row("Video kaydı", "toggle", (K_v,), lambda: recorder.active),
+        row("Ekran görüntüsü (F12)", "action", (K_F12,)),
+        row("Sahne menüsü", "action", (K_m,)),
+        row("Ekran ve göz ayarları", "action", (K_p,)),
+    ] + ([row("Mesafe kalibrasyonu", "action", (K_k,))] if tracker else []) + [
+        row("Varsayılana dön", "action", (K_r,)),
     ])
     running = True
     try:
@@ -267,7 +274,6 @@ def main():
                     if is_supported_model(e.file):
                         menu.show_loading(e.file)
                         load_or_warn(e.file)
-                        game = None    # load_model oyun görünümünü de kapatır
                         clock.tick()   # yükleme süresi dt'ye eklenmesin
                     else:
                         notice.show(unsupported_message(e.file), time.monotonic(), error=True)
@@ -340,7 +346,6 @@ def main():
                     elif k == K_m:
                         if not pick_and_load(renderer.model_path):
                             running = False
-                        game = None    # sahne yeniden yüklendi
                         clock.tick()   # menüde geçen süre dt'ye eklenmesin
                     elif k == K_l: renderer.show_room = not renderer.show_room
                     elif k == K_c: renderer.cover = not renderer.cover
@@ -422,12 +427,9 @@ def main():
                 eye = amplify_eye(head_to_eye_cm(x_n, y_n, z, FRAME_W, FRAME_H, focal_px, cam_offset),
                                   1.0 if use_mouse else gain, cam_offset)   # fare zaten tüm aralığı gezer
 
-            if game:
-                renderer.light = game.light
-                renderer.firefly = (None if game.done else
-                                    (game.target, game.hint(eye[0]), min(1.0, game.hold / HOLD_S)))
             renderer.draw(eye, dt, present=False,
-                          stereo_ipd_cm=settings.ipd_cm if settings.stereo >= 0.5 else None)
+                          stereo_ipd_cm=settings.ipd_cm if settings.stereo >= 0.5 else None,
+                          light=game.light if game else 1.0, firefly=game.marker(eye[0]) if game else None)
             if game:
                 fresh = use_mouse or time.monotonic() - last_ok_t <= GAME_STALE_S
                 story = game.update(dt, renderer.firefly_visible, fresh)
