@@ -64,6 +64,7 @@ LOOKS = (
 KEY_LIGHT_DIR = (0.4, 0.9, 0.5)
 FILL_LIGHT_DIR = (-0.7, -0.3, 0.6)
 FOG_COLOR = (0.03, 0.05, 0.10)
+FIREFLY_COLOR = (0.75, 1.0, 0.35)
 FIREFLY_PATCH_PX = 5      # oyunda ateşböceğinin görünürlüğü bu kadar piksellik karede ölçülür (tek sayı)
 
 
@@ -240,9 +241,7 @@ class Renderer:
         self.reset_view()
         self._view_path = None
         self._view_backup = None    # oyun sırasında kullanıcının kendi görünümü (begin_game_view)
-        self.light = 1.0            # sahne ışığı çarpanı (oyunda karartma)
-        self.firefly = None         # oyundaki hedef: (konum, ipucu gücü, yakalama oranı); None = yok
-        self.firefly_visible = False    # hedef son çizilen karede görünüyor muydu
+        self.firefly_visible = False    # oyundaki hedef son çizilen karede görünüyor muydu
         if model_path:
             self.load_model(model_path)
 
@@ -267,7 +266,6 @@ class Renderer:
         self.model_path = model_path
         self._view_path = os.path.splitext(model_path)[0] + ".view.json"
         self._load_view()
-        self.sync_effects()
         self.show_room = False  # model varken tel kafes çizgiler gizli (L ile açılır)
 
     def set_screen(self, width_cm, height_cm):
@@ -293,10 +291,16 @@ class Renderer:
         self._ext = None
         self.sh.key = None
 
-    def reset_view(self):
-        for k, v in VIEW_DEFAULTS.items():
+    def _current_view(self):
+        return {k: getattr(self, k) for k in VIEW_DEFAULTS}
+
+    def _apply_view(self, values):
+        for k, v in values.items():
             setattr(self, k, v)
         self.sync_effects()
+
+    def reset_view(self):
+        self._apply_view(VIEW_DEFAULTS)
 
     def sync_effects(self):
         """Efekt yoğunluğu ayarını Effects nesnesine uygular (görünüm yüklenince/değişince çağrılır)."""
@@ -305,32 +309,26 @@ class Renderer:
             self.fx.set_kind(self.fx_kind)
 
     def _load_view(self):
-        for k, v in load_view(self._view_path, len(KIND_NAMES), len(LOOKS)).items():
-            setattr(self, k, v)
+        self._apply_view(load_view(self._view_path, len(KIND_NAMES), len(LOOKS)))
 
     def save_view(self):
         """Model görünüm ayarlarını <model>.view.json dosyasına yazar (bir dahaki açılışta yüklenir)."""
         if self._view_path is None:
             return
         # Oyun açıkken ekrandaki görünüm geçicidir: dosyaya kullanıcının kendi görünümü yazılır
-        save_view(self._view_path, self._view_backup or {k: getattr(self, k) for k in VIEW_DEFAULTS})
+        save_view(self._view_path, self._view_backup or self._current_view())
 
     def begin_game_view(self, view):
         """Kullanıcının görünümünü saklar ve oyunun sabit görünümüne geçer."""
-        self._view_backup = {k: getattr(self, k) for k in VIEW_DEFAULTS}
-        for k, v in view.items():
-            setattr(self, k, v)
-        self.sync_effects()
+        self._view_backup = self._current_view()
+        self._apply_view(view)
 
     def end_game_view(self):
         """Oyun görünümünden çıkar, kullanıcınınkini geri yükler (oyun yoksa bir şey yapmaz)."""
-        self.light, self.firefly, self.firefly_visible = 1.0, None, False
         if self._view_backup is None:
             return
-        for k, v in self._view_backup.items():
-            setattr(self, k, v)
+        self._apply_view(self._view_backup)
         self._view_backup = None
-        self.sync_effects()
 
     def resize(self, size):
         self.size = size
@@ -446,7 +444,7 @@ class Renderer:
         self.sh.bake(key, center, radius, light_dir, lambda: self._model_geometry(s),
                      tuple(int(v) for v in glGetIntegerv(GL_VIEWPORT)))
 
-    def _draw_model(self, eye=(0.0, 0.0, 60.0)):
+    def _draw_model(self, eye=(0.0, 0.0, 60.0), light=1.0):
         eye_z = eye[2]
         s = self._scale()
         use_shadows = self.shadows and self.sh.available
@@ -462,14 +460,15 @@ class Renderer:
         glAlphaFunc(GL_GREATER, 0.4)
         # Işıklar dünyaya sabit (kamera ötelemesinden sonra, model dönüşümünden önce çağrılır)
         look = LOOKS[self.look % len(LOOKS)]
-        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, (*(c * self.light for c in look["ambient"]), 1.0))
+        ambient, key, fill = ((*(c * light for c in look[k]), 1.0) for k in ("ambient", "key", "fill"))
+        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, ambient)
         glLightfv(GL_LIGHT0, GL_POSITION, (*KEY_LIGHT_DIR, 0.0))
-        glLightfv(GL_LIGHT0, GL_DIFFUSE, (*(c * self.light for c in look["key"]), 1.0))
+        glLightfv(GL_LIGHT0, GL_DIFFUSE, key)
         glLightfv(GL_LIGHT0, GL_AMBIENT, (0.0, 0.0, 0.0, 1.0))
         glLightfv(GL_LIGHT0, GL_SPECULAR, (0.0, 0.0, 0.0, 1.0))
         glEnable(GL_LIGHT1)
         glLightfv(GL_LIGHT1, GL_POSITION, (*FILL_LIGHT_DIR, 0.0))
-        glLightfv(GL_LIGHT1, GL_DIFFUSE, (*(c * self.light for c in look["fill"]), 1.0))
+        glLightfv(GL_LIGHT1, GL_DIFFUSE, fill)
         glLightfv(GL_LIGHT1, GL_AMBIENT, (0.0, 0.0, 0.0, 1.0))
         glLightfv(GL_LIGHT1, GL_SPECULAR, (0.0, 0.0, 0.0, 1.0))
         fog_on = look["fog"] > 0.0 and not self.room   # odada derinliği duvarlar verir; sis duvarları karartır
@@ -504,37 +503,37 @@ class Renderer:
         glDisable(GL_LIGHTING)
         glDisable(GL_DEPTH_TEST)
 
-    def _firefly_pos(self):
-        """Hedefin dünya konumu (cm): model birimi, model merkezine göre verilir (bkz. game.SPOTS)."""
+    def _model_to_world(self, point):
+        """Model birimiyle, model merkezine göre verilen noktanın (bkz. game.SPOTS) dünya konumu (cm)."""
         s = self._scale()
-        return tuple(c + p * s for c, p in zip(self._model_center(s), self.firefly[0]))
+        return tuple(c + p * s for c, p in zip(self._model_center(s), point))
 
-    def _measure_firefly(self, eye):
+    def _is_unobstructed(self, pos, eye):
         """
         Hedefin önünde bir şey var mı: modelin yazdığı derinlik, hedefin çevresindeki küçük karede okunur
         (dokudaki yaprak boşlukları da doğru sayılır). Ateşböceği çizilmeden önce çağrılır.
+        :param pos: hedefin dünya konumu (cm)
+        :return: True ise hedef gözden görünüyor (ekranın dışındaysa False)
         """
-        self.firefly_visible = False
-        p = project_to_window(self._firefly_pos(), eye, NEAR, FAR, self.screen_w, self.screen_h)
+        p = project_to_window(pos, eye, NEAR, FAR, self.screen_w, self.screen_h)
         if p is None:
-            return
+            return False
         n = FIREFLY_PATCH_PX
         x, y = int(p[0] * self.size[0]) - n // 2, int(p[1] * self.size[1]) - n // 2
         if x < 0 or y < 0 or x + n > self.size[0] or y + n > self.size[1]:
-            return   # ekranın dışında
+            return False
         depth = np.frombuffer(glReadPixels(x, y, n, n, GL_DEPTH_COMPONENT, GL_FLOAT), np.float32)
-        self.firefly_visible = bool(np.mean(depth > p[2]) >= 0.5)
+        return bool(np.mean(depth > p[2]) >= 0.5)
 
-    def _draw_firefly(self):
+    def _draw_firefly(self, pos, hint, progress):
         """Oyundaki hedef: engelin üstünden de sızan ipucu halesi + yalnızca görünürken seçilen böcek."""
-        _, hint, progress = self.firefly
-        pos = [self._firefly_pos()]
+        pos = [pos]
         glBlendFunc(GL_SRC_ALPHA, GL_ONE)
         # Hale derinlik testi kapalı çizilir, yoksa engelin arkasında ipucu hiç görünmez
-        self._draw_sprites(pos, 1.6, (0.75, 1.0, 0.35, 0.35 * hint), soft=True)
+        self._draw_sprites(pos, 1.6, (*FIREFLY_COLOR, 0.35 * hint), soft=True)
         glEnable(GL_DEPTH_TEST)
         glDepthMask(GL_FALSE)
-        self._draw_sprites(pos, 0.3 + 1.7 * progress, (0.75, 1.0, 0.35, 0.8), soft=True)
+        self._draw_sprites(pos, 0.3 + 1.7 * progress, (*FIREFLY_COLOR, 0.8), soft=True)
         self._draw_sprites(pos, 0.2, (0.95, 1.0, 0.7, 1.0))
         glDepthMask(_GL_TRUE)
         glDisable(GL_DEPTH_TEST)
@@ -618,7 +617,7 @@ class Renderer:
         if len(flies):
             glBlendFunc(GL_SRC_ALPHA, GL_ONE)            # ışık: üst üste binince parlar
             rgba = np.empty((len(flies), 4), np.float32)
-            rgba[:, :3] = (0.75, 1.0, 0.35)
+            rgba[:, :3] = FIREFLY_COLOR
             rgba[:, 3] = 0.55 * glow
             self._draw_sprites(flies, 0.9, rgba, soft=True)      # geniş hale
             rgba[:, 3] = glow
@@ -626,11 +625,13 @@ class Renderer:
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         glDepthMask(_GL_TRUE)
 
-    def draw(self, eye, dt=0.0, present=True, stereo_ipd_cm=None):
+    def draw(self, eye, dt=0.0, present=True, stereo_ipd_cm=None, light=1.0, firefly=None):
         """
         eye: ekran merkezine göre (ex, ey, ez) cm. present=False: ekrana basmaz (grab_frame için).
         stereo_ipd_cm verilirse kırmızı-mavi 3B: sahne iki kez çizilir, sol göz (eye - ipd/2)
         yalnızca kırmızı kanala, sağ göz (eye + ipd/2) yeşil+mavi kanallara.
+        light: model ışığı çarpanı (oyunda karartma). firefly: oyundaki hedef (FireflyGame.marker) ya da
+        None; görünüp görünmediği firefly_visible'a yazılır.
         """
         self.angle += 25.0 * dt
         if self.model_list is not None:
@@ -644,18 +645,18 @@ class Renderer:
         if stereo_ipd_cm:
             left, right = stereo_eyes(eye, stereo_ipd_cm)
             glColorMask(_GL_TRUE, GL_FALSE, GL_FALSE, _GL_TRUE)
-            self._draw_scene(left)
+            self._draw_scene(left, light, firefly, measure=False)   # görünürlük sağ gözden ölçülür
             glClear(GL_DEPTH_BUFFER_BIT)
             glColorMask(GL_FALSE, _GL_TRUE, _GL_TRUE, _GL_TRUE)
-            self._draw_scene(right)
+            self._draw_scene(right, light, firefly)
             glColorMask(_GL_TRUE, _GL_TRUE, _GL_TRUE, _GL_TRUE)
         else:
-            self._draw_scene(eye)
+            self._draw_scene(eye, light, firefly)
 
         if present:
             pygame.display.flip()
 
-    def _draw_scene(self, eye):
+    def _draw_scene(self, eye, light=1.0, firefly=None, measure=True):
         """Sahneyi tek bir göz konumundan çizer (temizleme ve ekrana basma draw()'da)."""
         l, r, b, t, n, f = off_axis_frustum(eye, NEAR, FAR, self.screen_w, self.screen_h)
         glMatrixMode(GL_PROJECTION)
@@ -669,10 +670,13 @@ class Renderer:
         if self.show_room:
             _draw_room(self.screen_w, self.screen_h)
         if self.model_list is not None:
-            self._draw_model(eye)
-            if self.firefly is not None:
-                self._measure_firefly(eye)
-                self._draw_firefly()
+            self._draw_model(eye, light)
+            if firefly is not None:
+                point, hint, progress = firefly
+                pos = self._model_to_world(point)
+                if measure:
+                    self.firefly_visible = self._is_unobstructed(pos, eye)
+                self._draw_firefly(pos, hint, progress)
             if self.effects:
                 self._draw_effects()
         else:

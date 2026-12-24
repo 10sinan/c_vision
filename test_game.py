@@ -61,7 +61,7 @@ class TestFireflyGame(unittest.TestCase):
         self.assertEqual(texts[:-1], list(STORY[1:]))
         self.assertEqual(texts[-1], story_end(g.elapsed))
         self.assertTrue(g.done)
-        self.assertIsNone(g.target)
+        self.assertIsNone(g.marker(0.0))
         elapsed = g.elapsed
         self.assertIsNone(g.update(0.1, True, True))
         self.assertEqual(g.elapsed, elapsed)
@@ -81,7 +81,7 @@ class TestFireflyGame(unittest.TestCase):
     def test_hint_grows_toward_right_angle(self):
         g = FireflyGame()
         x = SPOTS[0][1]
-        hints = [g.hint(x * k) for k in (-1.0, 0.0, 0.5, 1.0, 1.5)]
+        hints = [g.marker(x * k)[1] for k in (-1.0, 0.0, 0.5, 1.0, 1.5)]
         self.assertEqual(hints[0], hints[1])
         self.assertGreater(hints[1], 0.0)
         self.assertLess(hints[1], hints[2])

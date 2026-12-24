@@ -10,6 +10,8 @@ Görünürlüğü Renderer derinlik tamponundan ölçer; bu modül yalnızca son
 
 import os
 
+from signal_filter import decay_toward
+
 GAME_MODEL = "forest.glb"
 # Saklanma yerleri bu görünüme göre ölçüldü; değişirse SPOTS yeniden aranmalı.
 GAME_VIEW = {"model_scale": 1.0, "cover": False, "depth": 2.0, "yaw": -30.0, "pitch": 0.0,
@@ -20,7 +22,7 @@ HOLD_S = 1.0          # yakalamak için görünür tutma süresi
 DECAY = 0.5           # görünmezken sayaç bu hızla azalır (iğne yapraklardaki titreme sıfırlamasın)
 MAX_DT_S = 0.1        # takılan uzun bir kare tek başına yakalatmasın
 START_LIGHT = 0.25    # oyunun başındaki aydınlık (1 = normal sahne)
-LIGHT_RATE = 1.5      # aydınlığın hedefe yaklaşma hızı (1/sn)
+LIGHT_TAU_S = 0.67    # aydınlığın hedefe yaklaşma zaman sabiti
 MIN_HINT = 0.15       # karşıdan bakarken de belli belirsiz görünen ipucu ışığı
 
 # (konum, doğru açı): konum model birimiyle, model merkezine göre ve dünya eksenlerinde (ekran boyutu
@@ -61,17 +63,16 @@ class FireflyGame:
     def done(self):
         return self.found >= len(SPOTS)
 
-    @property
-    def target(self):
-        """:return: sıradaki ateşböceğinin konumu (SPOTS birimiyle) ya da oyun bittiyse None"""
-        return None if self.done else SPOTS[self.found][0]
-
-    def hint(self, eye_x):
-        """İpucu ışığının gücü (MIN_HINT..1): göz doğru açıya yaklaştıkça artar."""
+    def marker(self, eye_x):
+        """
+        Çizilecek hedef: (SPOTS birimiyle konum, ipucu gücü, yakalama oranı 0..1) ya da oyun bittiyse None.
+        İpucu ışığı (MIN_HINT..1) göz doğru açıya yaklaştıkça güçlenir.
+        """
         if self.done:
-            return 0.0
-        k = min(1.0, max(0.0, eye_x / SPOTS[self.found][1]))
-        return MIN_HINT + (1.0 - MIN_HINT) * k
+            return None
+        pos, best_x = SPOTS[self.found]
+        k = min(1.0, max(0.0, eye_x / best_x))
+        return pos, MIN_HINT + (1.0 - MIN_HINT) * k, self.hold / HOLD_S
 
     def update(self, dt, visible, tracking):
         """
@@ -82,7 +83,7 @@ class FireflyGame:
         """
         dt = min(dt, MAX_DT_S)
         goal = START_LIGHT + (1.0 - START_LIGHT) * self.found / len(SPOTS)
-        self.light += (goal - self.light) * min(1.0, LIGHT_RATE * dt)
+        (self.light,) = decay_toward((self.light,), (goal,), dt, LIGHT_TAU_S)
         if self.done or not tracking:
             return None
         self.elapsed += dt
