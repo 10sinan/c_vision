@@ -94,6 +94,7 @@ uniform sampler2D uShadow;
 uniform float uTexel;              // 1 / gölge haritası boyutu
 uniform float uShadowStrength;     // 0..1 (1: tam karanlık gölge)
 uniform float uFogOn;
+uniform float uClampLight;          // 1: renk x ışık 1'i aşmaz (sabit boru hattı gibi; mekân sahnelerinin güçlü ışığı için)
 varying vec3 vNormal;
 varying vec4 vShadowPos;
 varying float vFogDepth;
@@ -125,7 +126,7 @@ void main() {
     vec3 light = gl_LightModel.ambient.rgb
                + gl_LightSource[0].diffuse.rgb * nl0 * sh
                + gl_LightSource[1].diffuse.rgb * nl1;
-    vec3 color = base.rgb * light;
+    vec3 color = uClampLight > 0.5 ? tex.rgb * min(vColor.rgb * light, 1.0) : base.rgb * light;
     if (uFogOn > 0.5) {
         float f = clamp((gl_Fog.end - vFogDepth) * gl_Fog.scale, 0.0, 1.0);
         color = mix(gl_Fog.color.rgb, color, f);
@@ -238,7 +239,7 @@ class Shadows:
         glViewport(*viewport)
         self.key = key
 
-    def begin_main_pass(self, eye, fog_on, strength=0.7):
+    def begin_main_pass(self, eye, fog_on, strength=0.7, clamp_light=False):
         """Modeli gölgeli shader ile çizmeye hazırlar (glUseProgram + uniform'lar + gölge dokusu)."""
         from OpenGL.GL import (glUseProgram, glGetUniformLocation, glUniform1i, glUniform1f, glUniform3f,
                                glUniformMatrix4fv, glActiveTexture, glBindTexture, GL_TEXTURE0, GL_TEXTURE1,
@@ -250,6 +251,7 @@ class Shadows:
         glUniform1f(loc("uTexel"), 1.0 / self.size)
         glUniform1f(loc("uShadowStrength"), float(strength))
         glUniform1f(loc("uFogOn"), 1.0 if fog_on else 0.0)
+        glUniform1f(loc("uClampLight"), 1.0 if clamp_light else 0.0)
         glUniform3f(loc("uEye"), float(eye[0]), float(eye[1]), float(eye[2]))
         glUniformMatrix4fv(loc("uLightVP"), 1, GL_TRUE, np.ascontiguousarray(self.light_vp, dtype=np.float32))
         glActiveTexture(GL_TEXTURE1)

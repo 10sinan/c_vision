@@ -30,6 +30,9 @@ Koordinatlar: ekran z=0 merkezde, oda z<0, izleyici z>0, X sağ, Y yukarı, biri
 - Önbellekler anahtarı dosyanın mtime+boyutu olan dosya adlarıyla tutulur, eskileri silinir
   (`.thumbs/`, `.cache/`). Yükleyici çıktısı değişirse `model_loader.CACHE_VERSION` artırılmalı.
 
+- Mekân sahneleri (`scene/environment.py`, dosya adına bağlı): oda/sığdırma yok sayılır, izleyici sahnenin içindedir;
+  kullanıcı ayarları yerleşimin üstüne eklenir. Yeni mekân = `ENVIRONMENTS`'a yeni satır.
+
 ## Dikkat
 - Göz merkezi göz köşelerinden (33/133, 362/263) alınır, iristen değil: iris bakışla oynar.
 - Aynı `focal_px` (= `FRAME_W * focal_mult`) hem Z tahmininde hem X/Y dönüşümünde kullanılmalı.

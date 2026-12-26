@@ -38,6 +38,7 @@ from cvision.scene.model_loader import load_model, model_bounds
 from cvision.scene.off_axis import off_axis_frustum, stereo_eyes, project_to_window, SCREEN_W_CM, SCREEN_H_CM   # varsayılan ekran boyutu
 from cvision.scene.effects import Effects, KIND_NAMES
 from cvision.scene.shadows import Shadows
+from cvision.scene.environment import find_environment, fog_range
 from cvision.scene.room_grid import wall_segments
 from cvision.scene.view_config import VIEW_DEFAULTS, load_view, save_view
 
@@ -91,6 +92,25 @@ def _draw_room(screen_w, screen_h):
         _line((-w, -h, z), (w, -h, z)); _line((w, -h, z), (w, h, z))
         _line((w, h, z), (-w, h, z));   _line((-w, h, z), (-w, -h, z))
     glEnd()
+
+
+def _draw_sky(horizon, top):
+    """Ekranı kaplayan gökyüzü geçişi (alt kenar ufuk rengi). Derinlik yazmaz, sahneden önce çizilir."""
+    for mode in (GL_PROJECTION, GL_MODELVIEW):
+        glMatrixMode(mode)
+        glPushMatrix()
+        glLoadIdentity()
+    glBegin(GL_QUADS)
+    glColor4f(*horizon, 1.0)
+    glVertex3f(-1.0, -1.0, 0.0)
+    glVertex3f(1.0, -1.0, 0.0)
+    glColor4f(*top, 1.0)
+    glVertex3f(1.0, 1.0, 0.0)
+    glVertex3f(-1.0, 1.0, 0.0)
+    glEnd()
+    for mode in (GL_PROJECTION, GL_MODELVIEW):
+        glMatrixMode(mode)
+        glPopMatrix()
 
 
 def _draw_cube(center, size):
@@ -219,6 +239,7 @@ class Renderer:
 
         self.model_list = None
         self.model_path = None
+        self.env = None             # mekân sahnesinin yerleşimi (environment.py); sıradan modelde None
         self._textures = []
         self.show_room = True
         # Görünüm ayarları (VIEW_DEFAULTS):
@@ -257,7 +278,8 @@ class Renderer:
             return
         parts = load_model(model_path)
         lo, hi = model_bounds(parts)
-        self._center = (lo + hi) / 2.0
+        self.env = find_environment(model_path)
+        self._center = np.asarray(self.env.anchor) if self.env else (lo + hi) / 2.0
         self._half_depth = float(hi[2] - lo[2]) / 2.0
         self._ext = [max(float(e), 1e-9) for e in (hi - lo)]
         self._diag = float(np.linalg.norm(hi - lo))
@@ -265,6 +287,7 @@ class Renderer:
         self.model_list, self._textures = _compile_model(parts)
         self.model_path = model_path
         self._view_path = os.path.splitext(model_path)[0] + ".view.json"
+        self.reset_view()       # mekân sahnesinin kendi başlangıç ayarları olabilir
         self._load_view()
         self.show_room = False  # model varken tel kafes çizgiler gizli (L ile açılır)
 
@@ -289,6 +312,7 @@ class Renderer:
         self.model_list, self._textures = None, []
         self.model_path = self._view_path = None
         self._ext = None
+        self.env = None
         self.sh.key = None
 
     def _current_view(self):
@@ -300,7 +324,7 @@ class Renderer:
         self.sync_effects()
 
     def reset_view(self):
-        self._apply_view(VIEW_DEFAULTS)
+        self._apply_view({**VIEW_DEFAULTS, **(self.env.view if self.env else {})})
 
     def sync_effects(self):
         """Efekt yoğunluğu ayarını Effects nesnesine uygular (görünüm yüklenince/değişince çağrılır)."""
@@ -335,11 +359,18 @@ class Renderer:
         glViewport(0, 0, *size)
 
     @property
+    def in_room(self):
+        """Duvarlı oda çiziliyor mu (mekân sahnelerinde oda olmaz)."""
+        return self.room and self.env is None
+
+    @property
     def room_depth(self):
         return self.screen_w * ROOM_DEPTH_RATIO
 
     def _scale(self):
         """Model birimlerinden cm'ye ölçek (görünüm ayarlarına göre)."""
+        if self.env:
+            return self.env.cm_per_unit * self.model_scale
         if self.room:   # odanın içine sığdır
             ex, ey, ez = self._ext
             base = ROOM_FILL * min(self.screen_w / ex, self.screen_h / ey, self.room_depth / ez)
@@ -349,9 +380,12 @@ class Renderer:
 
     def _model_center(self, s):
         """Model merkezinin konumu (cm).
+        Mekân sahnesi: "merkez", yerleşimde seçilen noktadır ve ekranın ortasında durur.
         Oda modu: odanın ortasında, tabanı zeminde.
         popout: merkez ekran düzleminde (z=0'daki noktalar baş oynayınca ekranda yerinde durur; çok derin
         modellerde ön yüz MAX_POPOUT_CM ile sınırlanır). Diğer durumda tüm model camın arkasındadır."""
+        if self.env:
+            return 0.0, 0.0, self.depth
         half = self._half_depth * s
         if self.room:
             return 0.0, -self.screen_h / 2.0 + self._ext[1] * s / 2.0, -self.room_depth / 2.0 + self.depth
@@ -425,7 +459,7 @@ class Renderer:
         glPushMatrix()
         glTranslatef(*self._model_center(s))
         glRotatef(self.pitch, 1.0, 0.0, 0.0)
-        glRotatef(self.yaw, 0.0, 1.0, 0.0)
+        glRotatef(self.yaw + (self.env.yaw if self.env else 0.0), 0.0, 1.0, 0.0)
         glScalef(s, s, s)
         glTranslatef(*(-self._center))
         glCallList(self.model_list)
@@ -439,6 +473,8 @@ class Renderer:
             return
         center = self._model_center(s)
         radius = 0.5 * self._diag * s            # dönmeye karşı değişmeyen kapsayıcı küre
+        if self.env:
+            center, radius = self.env.shadow_center, self.env.shadow_radius
         light_dir = np.asarray(KEY_LIGHT_DIR, dtype=float)
         glMatrixMode(GL_MODELVIEW)
         self.sh.bake(key, center, radius, light_dir, lambda: self._model_geometry(s),
@@ -460,6 +496,8 @@ class Renderer:
         glAlphaFunc(GL_GREATER, 0.4)
         # Işıklar dünyaya sabit (kamera ötelemesinden sonra, model dönüşümünden önce çağrılır)
         look = LOOKS[self.look % len(LOOKS)]
+        if self.env:
+            light *= self.env.exposure
         ambient, key, fill = ((*(c * light for c in look[k]), 1.0) for k in ("ambient", "key", "fill"))
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT, ambient)
         glLightfv(GL_LIGHT0, GL_POSITION, (*KEY_LIGHT_DIR, 0.0))
@@ -471,8 +509,16 @@ class Renderer:
         glLightfv(GL_LIGHT1, GL_DIFFUSE, fill)
         glLightfv(GL_LIGHT1, GL_AMBIENT, (0.0, 0.0, 0.0, 1.0))
         glLightfv(GL_LIGHT1, GL_SPECULAR, (0.0, 0.0, 0.0, 1.0))
-        fog_on = look["fog"] > 0.0 and not self.room   # odada derinliği duvarlar verir; sis duvarları karartır
-        if fog_on:
+        # odada derinliği duvarlar verir; sis duvarları karartır
+        fog_on = self.env is not None or (look["fog"] > 0.0 and not self.room)
+        if self.env:                                    # sis hep açık: ormanın bittiği yeri gizler
+            start, end = fog_range(self.env, eye_z, self.model_scale)
+            glEnable(GL_FOG)
+            glFogi(GL_FOG_MODE, GL_LINEAR)
+            glFogfv(GL_FOG_COLOR, (*self.env.horizon, 1.0))
+            glFogf(GL_FOG_START, start)
+            glFogf(GL_FOG_END, end)
+        elif fog_on:
             # Sis mesafesi göz uzayında düzlemsel: gözden modelin en yakın ve en uzak noktasına kadar
             near_d = eye_z - (self._model_center(s)[2] + self._half_depth * s)
             span = max(2.0 * self._half_depth * s, 1.0)
@@ -484,18 +530,21 @@ class Renderer:
 
         # popout kapalıyken ekran camının önünde kalan her şey kesilir (gerçek pencere gibi): z <= 0
         # tutulur. Düzlem şu anki (dünya) koordinatlarında tanımlanır.
-        if self.room or not self.popout:
-            glClipPlane(GL_CLIP_PLANE0, (0.0, 0.0, -1.0, 0.0))
+        if self.env or self.room or not self.popout:
+            glClipPlane(GL_CLIP_PLANE0, (0.0, 0.0, -1.0, self.env.clip_cm if self.env else 0.0))
             glEnable(GL_CLIP_PLANE0)
+        if self.env:
+            glDisable(GL_BLEND)       # yarı saydam yaprak kenarları gökyüzüyle karışıp açık hale bırakıyor
 
         if use_shadows:
-            self.sh.begin_main_pass(eye, fog_on, look["shadow"])
-        if self.room:
+            self.sh.begin_main_pass(eye, fog_on, look["shadow"], clamp_light=self.env is not None)
+        if self.in_room:
             self._draw_room_walls()
         self._model_geometry(s)
         if use_shadows:
             self.sh.end_main_pass()
 
+        glEnable(GL_BLEND)
         glDisable(GL_CLIP_PLANE0)
         glDisable(GL_ALPHA_TEST)
         glDisable(GL_FOG)
@@ -667,6 +716,8 @@ class Renderer:
         glLoadIdentity()
         glTranslatef(-eye[0], -eye[1], -eye[2])   # kamera ötelenir, DÖNMEZ
 
+        if self.env:
+            _draw_sky(self.env.horizon, self.env.sky)
         if self.show_room:
             _draw_room(self.screen_w, self.screen_h)
         if self.model_list is not None:

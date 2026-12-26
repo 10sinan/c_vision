@@ -32,12 +32,22 @@ python main.py --mouse    # kamerasız: fare = baş
 > Model dosyaları (`.glb`) repoda yok. Bir `.glb` / `.gltf` / `.obj` dosyasını `models/` klasörüne koy
 > ya da pencereye sürükleyip bırak.
 
+### "Orman" sahnesi
+
+Bu sahnede oda yoktur: ormanın içinde durursun, ekranı tamamen kaplar ve başını oynatınca ağaçların arkası görünür.
+[Dirt Road Through Forest](https://sketchfab.com/3d-models/update-dirt-road-through-forest-c4676cdf7715484382400ff63faffd45)
+modelini GLB olarak indir (ücretsiz Sketchfab üyeliği ister) ve adını değiştirmeden
+(`update_dirt_road_through_forest.glb`) `models/` klasörüne koy.
+
+> "[UPDATE] Dirt Road Through Forest", yapan: [99.Miles](https://sketchfab.com/99.Miles),
+> lisans: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+
 ## Tuşlar
 
 | Tuş | Ne yapar |
 |---|---|
 | `Tab` | Ayar paneli |
-| `Y` | "Kayıp Ateşböcekleri" oyunu (orman sahnesinde) |
+| `Y` | "Kayıp Ateşböcekleri" oyunu ("Forest" sahnesinde) |
 | `M` | Sahne menüsü |
 | `W` `A` `S` `D` | Yaklaştır / döndür |
 | `J` | Gölgeler |
@@ -63,6 +73,7 @@ Tam liste: [`main.py`](main.py) başındaki açıklama.
 | `renderer.py` · `shadows.py` | Sahneyi çizer · gölgeler |
 | `effects.py` | Yaprak, yağmur, kar, ateşböceği |
 | `model_loader.py` · `view_config.py` | 3B modelleri yükler · model başına görünüm |
+| `environment.py` | Ekranı kaplayan mekân sahnelerinin (Orman) yerleşimi |
 | `room_grid.py` | Oda çizgileri |
 | **`cvision/ui/`** | **Ekranlar** |
 | `menu.py` · `thumbnails.py` | Sahne menüsü · menü küçük resimleri |

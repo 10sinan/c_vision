@@ -15,6 +15,7 @@ from pygame.locals import (QUIT, KEYDOWN, DROPFILE, MOUSEMOTION, MOUSEBUTTONDOWN
 
 from cvision.settings import ASPECT_PRESETS, nearest_aspect_index
 from cvision.ui import thumbnails
+from cvision.scene.environment import find_environment
 from cvision.scene.model_loader import MODEL_EXTENSIONS, is_supported_model, unsupported_message
 from OpenGL.GL import (glClear, glClearColor, glWindowPos2d, glDrawPixels, glEnable,
                        glBlendFunc, GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_RGBA, GL_RGB,
@@ -58,7 +59,10 @@ def find_models(*folders):
 
 
 def pretty_name(path):
-    """'jungle_environment.glb' -> 'Jungle Environment'"""
+    """'jungle_environment.glb' -> 'Jungle Environment' (mekân sahnelerinde yerleşimdeki ad)"""
+    env = find_environment(path)
+    if env:
+        return env.title
     base = os.path.splitext(os.path.basename(path))[0]
     return " ".join(w.capitalize() for w in base.replace("-", " ").replace("_", " ").split())
 

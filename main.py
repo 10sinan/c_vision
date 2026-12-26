@@ -41,6 +41,7 @@ Model tuşları (model açıkken; ayarlar çıkışta <model>.view.json'a kayded
   B              Öne çıkar: sahnenin ortası ekran düzleminde (baş oynayınca yerinde durur, etrafı
                  görünür) / tümü camın arkasında (pencereden bakış)
   L              Oda çizgilerini aç/kapat
+("Orman" gibi mekân sahneleri ekranı zaten kaplar: U, C ve B orada çalışmaz.)
 
 Kamerasız test: python main.py --mouse
 3B model:       python main.py --model araba.glb   (.obj / .glb / .gltf)
@@ -92,6 +93,7 @@ STORY_S = 8.0                 # hikâye cümlesinin ekranda kalma süresi
 # Oyunda kilitli tuşlar: görünüm değişirse saklanma yerleri bozulur
 GAME_LOCKED_KEYS = (K_e, K_j, K_n, K_o, K_LEFTBRACKET, K_RIGHTBRACKET, K_l, K_c, K_b, K_u, K_w, K_s, K_a, K_d,
                     K_t, K_g, K_PAGEUP, K_PAGEDOWN, K_r)
+FRAMING_KEYS = (K_u, K_b, K_c)   # oda / öne çıkar / ekranı doldur: mekân sahnelerinde anlamsız
 HUD_INTERVAL_S = 0.25         # pencere başlığındaki FPS/poz bilgisi bu aralıkla yenilenir
 
 
@@ -224,6 +226,7 @@ def main():
         return change
 
     has_model = lambda: renderer.model_list is not None
+    is_object = lambda: has_model() and renderer.env is None   # mekân sahnelerinde çerçeveleme ayarları kapalı
 
     def row(label, kind, keys, value=None, enabled=None):
         """keys: press() argümanları. Oyunda kilitli bir tuşa bağlı satır, oyun sürerken soluk çizilir."""
@@ -240,11 +243,11 @@ def main():
         row("Efekt türü", "step", (K_n, K_n, KMOD_SHIFT), lambda: KIND_NAMES[renderer.fx_kind], has_model),
         row("Efekt yoğunluğu", "step", (K_RIGHTBRACKET, K_LEFTBRACKET),
             lambda: f"{renderer.fx_density:.2f}", has_model),
-        row("Oda (duvarlı kutu)", "toggle", (K_u,), lambda: renderer.room, has_model),
+        row("Oda (duvarlı kutu)", "toggle", (K_u,), lambda: renderer.room, is_object),
         row("Öne çıkar (etrafına bak)", "toggle", (K_b,), lambda: renderer.popout,
-            lambda: has_model() and not renderer.room),
+            lambda: is_object() and not renderer.room),
         row("Ekranı doldur", "toggle", (K_c,), lambda: renderer.cover,
-            lambda: has_model() and not renderer.room),
+            lambda: is_object() and not renderer.room),
         row("Boyut", "step", (K_PAGEUP, K_PAGEDOWN), lambda: f"%{renderer.model_scale * 100:.0f}", has_model),
         row("Yakınlık", "step", (K_w, K_s), lambda: f"{renderer.depth:+.0f} cm", has_model),
         row("Döndürme", "step", (K_d, K_a), lambda: f"{renderer.yaw:+.0f}°", has_model),
@@ -289,6 +292,8 @@ def main():
                     if k in (K_ESCAPE, K_q): running = False
                     elif game and k in GAME_LOCKED_KEYS:
                         notice.show("Oyun sırasında görünüm kilitli (Y: oyundan çık)", time.monotonic())
+                    elif renderer.env and k in FRAMING_KEYS:
+                        notice.show("Bu sahne zaten ekranın tamamını kaplıyor", time.monotonic())
                     elif k == K_y:
                         if game:
                             game = None
@@ -299,7 +304,7 @@ def main():
                             renderer.begin_game_view(GAME_VIEW)
                             notice.show(STORY[0], time.monotonic(), duration=STORY_S)
                         else:
-                            notice.show("Oyun için önce orman sahnesini (forest.glb) aç", time.monotonic())
+                            notice.show("Oyun için önce \"Forest\" sahnesini aç", time.monotonic())
                     elif k == K_TAB: panel.open = not panel.open
                     elif k == K_f: pygame.display.toggle_fullscreen()
                     elif k == K_h: hud = not hud
