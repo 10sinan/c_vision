@@ -17,9 +17,11 @@ flowchart LR
 
 ## Görüntüler
 
-| Orman | Japon bahçesi | Araba |
+![Orman: ekranı kaplayan sahne](docs/orman.png)
+
+| Forest | Japon bahçesi | Araba |
 |:---:|:---:|:---:|
-| ![Orman](docs/forest.png) | ![Japon bahçesi](docs/japon_bahcesi.png) | ![Araba](docs/araba.png) |
+| ![Forest](docs/forest.png) | ![Japon bahçesi](docs/japon_bahcesi.png) | ![Araba](docs/araba.png) |
 
 ## Kurulum
 
@@ -29,15 +31,25 @@ python main.py            # kamerayla
 python main.py --mouse    # kamerasız: fare = baş
 ```
 
-> Model dosyaları (`.glb`) repoda yok. Bir `.glb` / `.gltf` / `.obj` dosyasını proje klasörüne koy
+> Model dosyaları (`.glb`) repoda yok. Bir `.glb` / `.gltf` / `.obj` dosyasını `models/` klasörüne koy
 > ya da pencereye sürükleyip bırak.
+
+### "Orman" sahnesi
+
+Bu sahnede oda yoktur: ormanın içinde durursun, ekranı tamamen kaplar ve başını oynatınca ağaçların arkası görünür.
+[Dirt Road Through Forest](https://sketchfab.com/3d-models/update-dirt-road-through-forest-c4676cdf7715484382400ff63faffd45)
+modelini GLB olarak indir (ücretsiz Sketchfab üyeliği ister) ve adını değiştirmeden
+(`update_dirt_road_through_forest.glb`) `models/` klasörüne koy.
+
+> "[UPDATE] Dirt Road Through Forest", yapan: [99.Miles](https://sketchfab.com/99.Miles),
+> lisans: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
 
 ## Tuşlar
 
 | Tuş | Ne yapar |
 |---|---|
 | `Tab` | Ayar paneli |
-| `Y` | "Kayıp Ateşböcekleri" oyunu (orman sahnesinde) |
+| `Y` | "Kayıp Ateşböcekleri" oyunu ("Forest" sahnesinde) |
 | `M` | Sahne menüsü |
 | `W` `A` `S` `D` | Yaklaştır / döndür |
 | `J` | Gölgeler |
@@ -51,21 +63,27 @@ Tam liste: [`main.py`](main.py) başındaki açıklama.
 
 ## Dosyalar
 
-| Dosya | Ne işe yarar |
+| Yer | Ne işe yarar |
 |---|---|
 | `main.py` | Hepsini birleştiren ana program |
+| **`cvision/tracking/`** | **Kamera ve baş takibi** |
 | `head_tracker.py` | Kameradan yüzü bulur, göz konumunu çıkarır |
 | `tracker_thread.py` | Kamerayı arka planda okur |
 | `signal_filter.py` | Titremeyi yumuşatır, hatalı ölçümleri atar |
+| **`cvision/scene/`** | **Sahne ve çizim** |
 | `off_axis.py` | "Pencere" matematiği |
-| `renderer.py` | Sahneyi çizer |
-| `game.py` | Ateşböceği oyununun kuralları ve hikâyesi |
-| `shadows.py` | Gölgeler |
+| `renderer.py` · `shadows.py` | Sahneyi çizer · gölgeler |
 | `effects.py` | Yaprak, yağmur, kar, ateşböceği |
-| `model_loader.py` | 3B modelleri yükler |
-| `menu.py` · `panel.py` | Sahne menüsü · ayar paneli |
-| `calibration.py` · `settings.py` · `view_config.py` | Kalibrasyon · genel ayarlar · model başına görünüm |
-| `recorder.py` · `screenshot.py` | Video kaydı · ekran görüntüsü |
-| `room_grid.py` · `thumbnails.py` | Oda çizgileri · menü küçük resimleri |
-| `stageN_demo.py` | İlk denemeler (tek başına çalışır) |
-| `test_*.py` | Testler: `python -m unittest discover -p "test_*.py"` |
+| `model_loader.py` · `view_config.py` | 3B modelleri yükler · model başına görünüm |
+| `environment.py` | Ekranı kaplayan mekân sahnelerinin (Orman) yerleşimi |
+| `room_grid.py` | Oda çizgileri |
+| **`cvision/ui/`** | **Ekranlar** |
+| `menu.py` · `thumbnails.py` | Sahne menüsü · menü küçük resimleri |
+| `panel.py` · `calibration.py` | Ayar paneli · mesafe kalibrasyonu |
+| **`cvision/output/`** | **Kayıt:** `recorder.py` (video), `screenshot.py` (ekran görüntüsü) |
+| `cvision/game.py` | Ateşböceği oyununun kuralları ve hikâyesi |
+| `cvision/settings.py` · `paths.py` | Genel ayarlar · proje klasörleri |
+| `models/` | 3B modellerin konduğu klasör (içindekiler repoda yok) |
+| `assets/` | Yüz tanıma dosyası |
+| `demos/` | İlk denemeler: `python -m demos.stage1_demo` |
+| `tests/` | Testler: `python -m unittest` |

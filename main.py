@@ -27,7 +27,7 @@ Tuşlar:
   V              Video kaydı aç/kapa (sahne + kamera yan yana, kayitlar/ klasörüne)
   F12            Ekran görüntüsü (PNG, goruntuler/ klasörüne; panel görüntüye girmez)
 
-Açılışta proje klasöründeki modeller (.glb/.gltf/.obj) listelenir ve seçim istenir.
+Açılışta models/ klasöründeki modeller (.glb/.gltf/.obj) listelenir ve seçim istenir.
 --model verilirse menü atlanır. Başka bir klasördeki .glb/.gltf/.obj dosyası pencereye sürükleyip
 bırakılarak da açılabilir (menüde ya da sahne açıkken; dosya kopyalanmaz).
 
@@ -41,6 +41,7 @@ Model tuşları (model açıkken; ayarlar çıkışta <model>.view.json'a kayded
   B              Öne çıkar: sahnenin ortası ekran düzleminde (baş oynayınca yerinde durur, etrafı
                  görünür) / tümü camın arkasında (pencereden bakış)
   L              Oda çizgilerini aç/kapat
+("Orman" gibi mekân sahneleri ekranı zaten kaplar: U, C ve B orada çalışmaz.)
 
 Kamerasız test: python main.py --mouse
 3B model:       python main.py --model araba.glb   (.obj / .glb / .gltf)
@@ -55,22 +56,23 @@ from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, DROPFILE, K_F12, K_ESCAPE
                            K_PAGEDOWN, K_w, K_s, K_a, K_d, K_t, K_g, K_m, K_p, K_k, K_v, K_e, K_LEFTBRACKET, K_RIGHTBRACKET, K_o, K_j,
                            K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, K_3, K_y, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
 
-from head_tracker import HeadTracker
-from tracker_thread import TrackerThread
+from cvision.paths import MODELS_DIR, ROOT
+from cvision.tracking.head_tracker import HeadTracker
+from cvision.tracking.tracker_thread import TrackerThread
 import time
 
-from signal_filter import PoseNormalizer, MotionFilter, OutlierGate, decay_toward, blend
-from off_axis import head_to_eye_cm, amplify_eye
-from settings import Settings, nearest_aspect_index, ASPECT_PRESETS
-from renderer import Renderer, LOOKS
-from effects import KIND_NAMES
-from menu import Menu, find_models, NO_MODEL, SETTINGS_ITEM, CALIBRATION_ITEM
-from calibration import run_calibration
-from recorder import Recorder
-from panel import Panel, Row, Notice
-from model_loader import is_supported_model, unsupported_message
-from screenshot import save_screenshot
-from game import FireflyGame, GAME_VIEW, STORY, is_game_model
+from cvision.tracking.signal_filter import PoseNormalizer, MotionFilter, OutlierGate, decay_toward, blend
+from cvision.scene.off_axis import head_to_eye_cm, amplify_eye
+from cvision.settings import Settings, nearest_aspect_index, ASPECT_PRESETS
+from cvision.scene.renderer import Renderer, LOOKS
+from cvision.scene.effects import KIND_NAMES
+from cvision.ui.menu import Menu, find_models, NO_MODEL, SETTINGS_ITEM, CALIBRATION_ITEM
+from cvision.ui.calibration import run_calibration
+from cvision.output.recorder import Recorder
+from cvision.ui.panel import Panel, Row, Notice
+from cvision.scene.model_loader import is_supported_model, unsupported_message
+from cvision.output.screenshot import save_screenshot
+from cvision.game import FireflyGame, GAME_VIEW, STORY, is_game_model
 
 FRAME_W, FRAME_H = 640, 480
 # Filtre hafızası (sn), bileşen başına (x_n, y_n, z_cm); büyük = daha pürüzsüz, daha gecikmeli.
@@ -91,6 +93,7 @@ STORY_S = 8.0                 # hikâye cümlesinin ekranda kalma süresi
 # Oyunda kilitli tuşlar: görünüm değişirse saklanma yerleri bozulur
 GAME_LOCKED_KEYS = (K_e, K_j, K_n, K_o, K_LEFTBRACKET, K_RIGHTBRACKET, K_l, K_c, K_b, K_u, K_w, K_s, K_a, K_d,
                     K_t, K_g, K_PAGEUP, K_PAGEDOWN, K_r)
+FRAMING_KEYS = (K_u, K_b, K_c)   # oda / öne çıkar / ekranı doldur: mekân sahnelerinde anlamsız
 HUD_INTERVAL_S = 0.25         # pencere başlığındaki FPS/poz bilgisi bu aralıkla yenilenir
 
 
@@ -102,6 +105,8 @@ def main():
         if i + 1 >= len(sys.argv):
             sys.exit("Kullanım: python main.py --model dosya.glb")
         model_path = sys.argv[i + 1]
+        if not os.path.exists(model_path):   # yalnızca ad verilmişse models/ klasöründe ara
+            model_path = os.path.join(MODELS_DIR, model_path)
     renderer = Renderer()
     menu = Menu(renderer)
     notice = Notice()   # ekranın altında kısa süreli mesaj
@@ -112,7 +117,7 @@ def main():
         default_aspect = 16 / 9
     settings, settings_existed = Settings.load(default_aspect=default_aspect)
     renderer.set_screen(*settings.screen_cm())
-    models = find_models(os.path.dirname(os.path.abspath(__file__)))
+    models = find_models(MODELS_DIR, ROOT)   # kök: models/ klasöründen önce konmuş dosyalar da görünsün
     menu_items = models + [NO_MODEL] + ([] if use_mouse else [CALIBRATION_ITEM]) + [SETTINGS_ITEM]
 
     # Kamera menüden ÖNCE başlar: ısınır ve kalibrasyon ekranı hemen canlı görüntü verir.
@@ -221,6 +226,7 @@ def main():
         return change
 
     has_model = lambda: renderer.model_list is not None
+    is_object = lambda: has_model() and renderer.env is None   # mekân sahnelerinde çerçeveleme ayarları kapalı
 
     def row(label, kind, keys, value=None, enabled=None):
         """keys: press() argümanları. Oyunda kilitli bir tuşa bağlı satır, oyun sürerken soluk çizilir."""
@@ -237,11 +243,11 @@ def main():
         row("Efekt türü", "step", (K_n, K_n, KMOD_SHIFT), lambda: KIND_NAMES[renderer.fx_kind], has_model),
         row("Efekt yoğunluğu", "step", (K_RIGHTBRACKET, K_LEFTBRACKET),
             lambda: f"{renderer.fx_density:.2f}", has_model),
-        row("Oda (duvarlı kutu)", "toggle", (K_u,), lambda: renderer.room, has_model),
+        row("Oda (duvarlı kutu)", "toggle", (K_u,), lambda: renderer.room, is_object),
         row("Öne çıkar (etrafına bak)", "toggle", (K_b,), lambda: renderer.popout,
-            lambda: has_model() and not renderer.room),
+            lambda: is_object() and not renderer.room),
         row("Ekranı doldur", "toggle", (K_c,), lambda: renderer.cover,
-            lambda: has_model() and not renderer.room),
+            lambda: is_object() and not renderer.room),
         row("Boyut", "step", (K_PAGEUP, K_PAGEDOWN), lambda: f"%{renderer.model_scale * 100:.0f}", has_model),
         row("Yakınlık", "step", (K_w, K_s), lambda: f"{renderer.depth:+.0f} cm", has_model),
         row("Döndürme", "step", (K_d, K_a), lambda: f"{renderer.yaw:+.0f}°", has_model),
@@ -286,6 +292,8 @@ def main():
                     if k in (K_ESCAPE, K_q): running = False
                     elif game and k in GAME_LOCKED_KEYS:
                         notice.show("Oyun sırasında görünüm kilitli (Y: oyundan çık)", time.monotonic())
+                    elif renderer.env and k in FRAMING_KEYS:
+                        notice.show("Bu sahne zaten ekranın tamamını kaplıyor", time.monotonic())
                     elif k == K_y:
                         if game:
                             game = None
@@ -296,7 +304,7 @@ def main():
                             renderer.begin_game_view(GAME_VIEW)
                             notice.show(STORY[0], time.monotonic(), duration=STORY_S)
                         else:
-                            notice.show("Oyun için önce orman sahnesini (forest.glb) aç", time.monotonic())
+                            notice.show("Oyun için önce \"Forest\" sahnesini aç", time.monotonic())
                     elif k == K_TAB: panel.open = not panel.open
                     elif k == K_f: pygame.display.toggle_fullscreen()
                     elif k == K_h: hud = not hud
