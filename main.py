@@ -27,7 +27,7 @@ Tuşlar:
   V              Video kaydı aç/kapa (sahne + kamera yan yana, kayitlar/ klasörüne)
   F12            Ekran görüntüsü (PNG, goruntuler/ klasörüne; panel görüntüye girmez)
 
-Açılışta proje klasöründeki modeller (.glb/.gltf/.obj) listelenir ve seçim istenir.
+Açılışta models/ klasöründeki modeller (.glb/.gltf/.obj) listelenir ve seçim istenir.
 --model verilirse menü atlanır. Başka bir klasördeki .glb/.gltf/.obj dosyası pencereye sürükleyip
 bırakılarak da açılabilir (menüde ya da sahne açıkken; dosya kopyalanmaz).
 
@@ -55,22 +55,23 @@ from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, DROPFILE, K_F12, K_ESCAPE
                            K_PAGEDOWN, K_w, K_s, K_a, K_d, K_t, K_g, K_m, K_p, K_k, K_v, K_e, K_LEFTBRACKET, K_RIGHTBRACKET, K_o, K_j,
                            K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, K_3, K_y, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
 
-from head_tracker import HeadTracker
-from tracker_thread import TrackerThread
+from cvision.paths import MODELS_DIR, ROOT
+from cvision.tracking.head_tracker import HeadTracker
+from cvision.tracking.tracker_thread import TrackerThread
 import time
 
-from signal_filter import PoseNormalizer, MotionFilter, OutlierGate, decay_toward, blend
-from off_axis import head_to_eye_cm, amplify_eye
-from settings import Settings, nearest_aspect_index, ASPECT_PRESETS
-from renderer import Renderer, LOOKS
-from effects import KIND_NAMES
-from menu import Menu, find_models, NO_MODEL, SETTINGS_ITEM, CALIBRATION_ITEM
-from calibration import run_calibration
-from recorder import Recorder
-from panel import Panel, Row, Notice
-from model_loader import is_supported_model, unsupported_message
-from screenshot import save_screenshot
-from game import FireflyGame, GAME_VIEW, STORY, is_game_model
+from cvision.tracking.signal_filter import PoseNormalizer, MotionFilter, OutlierGate, decay_toward, blend
+from cvision.scene.off_axis import head_to_eye_cm, amplify_eye
+from cvision.settings import Settings, nearest_aspect_index, ASPECT_PRESETS
+from cvision.scene.renderer import Renderer, LOOKS
+from cvision.scene.effects import KIND_NAMES
+from cvision.ui.menu import Menu, find_models, NO_MODEL, SETTINGS_ITEM, CALIBRATION_ITEM
+from cvision.ui.calibration import run_calibration
+from cvision.output.recorder import Recorder
+from cvision.ui.panel import Panel, Row, Notice
+from cvision.scene.model_loader import is_supported_model, unsupported_message
+from cvision.output.screenshot import save_screenshot
+from cvision.game import FireflyGame, GAME_VIEW, STORY, is_game_model
 
 FRAME_W, FRAME_H = 640, 480
 # Filtre hafızası (sn), bileşen başına (x_n, y_n, z_cm); büyük = daha pürüzsüz, daha gecikmeli.
@@ -102,6 +103,8 @@ def main():
         if i + 1 >= len(sys.argv):
             sys.exit("Kullanım: python main.py --model dosya.glb")
         model_path = sys.argv[i + 1]
+        if not os.path.exists(model_path):   # yalnızca ad verilmişse models/ klasöründe ara
+            model_path = os.path.join(MODELS_DIR, model_path)
     renderer = Renderer()
     menu = Menu(renderer)
     notice = Notice()   # ekranın altında kısa süreli mesaj
@@ -112,7 +115,7 @@ def main():
         default_aspect = 16 / 9
     settings, settings_existed = Settings.load(default_aspect=default_aspect)
     renderer.set_screen(*settings.screen_cm())
-    models = find_models(os.path.dirname(os.path.abspath(__file__)))
+    models = find_models(MODELS_DIR, ROOT)   # kök: models/ klasöründen önce konmuş dosyalar da görünsün
     menu_items = models + [NO_MODEL] + ([] if use_mouse else [CALIBRATION_ITEM]) + [SETTINGS_ITEM]
 
     # Kamera menüden ÖNCE başlar: ısınır ve kalibrasyon ekranı hemen canlı görüntü verir.
