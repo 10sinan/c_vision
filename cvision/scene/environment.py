@@ -8,6 +8,8 @@ Yerleşim dosya adına bağlıdır. Kullanıcının boyut/yakınlık/döndürme/
 import os
 from dataclasses import dataclass, field
 
+from cvision.scene.off_axis import SCREEN_W_CM
+
 
 @dataclass(frozen=True)
 class Environment:
@@ -41,7 +43,12 @@ def find_environment(path):
     return ENVIRONMENTS.get(os.path.basename(path).lower()) if path else None
 
 
+def screen_factor(screen_w):
+    """Yerleşimler 15.6" ekranda ayarlandı; büyük ekranda sahne de aynı oranda büyür (kenarlar boş kalmasın)."""
+    return screen_w / SCREEN_W_CM
+
+
 def fog_range(env, eye_z, scale=1.0):
-    """:return: gözden ölçülen (başlangıç, bitiş) sis mesafesi, cm. scale: kullanıcının boyut çarpanı"""
+    """:return: gözden ölçülen (başlangıç, bitiş) sis mesafesi, cm. scale: boyut çarpanı (kullanıcı x ekran)"""
     start, end = env.fog_cm
     return eye_z + start * scale, eye_z + end * scale

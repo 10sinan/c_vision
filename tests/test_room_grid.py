@@ -1,6 +1,8 @@
+import os
+import tempfile
 import unittest
 from cvision.scene.room_grid import wall_segments, room_segments, LINE_OFFSET_CM
-from cvision.ui.menu import guide_lines
+from cvision.ui.menu import find_models, guide_lines
 
 
 class RoomGridTest(unittest.TestCase):
@@ -22,6 +24,14 @@ class RoomGridTest(unittest.TestCase):
     def test_room_segments_concatenates_walls(self):
         w = ((0, 0, 0), (20, 0, 0), (0, 8, 0), (0, 0, 1))
         self.assertEqual(len(room_segments([w, w], step=4.0)), 10)
+
+
+class FindModelsTest(unittest.TestCase):
+    def test_same_name_listed_once_from_first_folder(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for folder, name in ((a, "x.glb"), (b, "x.glb"), (b, "Ay.obj"), (b, "not.txt")):
+                open(os.path.join(folder, name), "w").close()
+            self.assertEqual(find_models(a, b), [os.path.join(b, "Ay.obj"), os.path.join(a, "x.glb")])
 
 
 class GuideTest(unittest.TestCase):

@@ -50,12 +50,13 @@ def guide_lines(has_camera=True):
 
 
 def find_models(*folders):
-    """:return: klasörlerdeki model dosyalarının sıralı listesi"""
-    found = []
+    """:return: klasörlerdeki model dosyalarının sıralı listesi; aynı adlı dosyada ilk klasördeki kalır"""
+    found = {}
     for folder in folders:
         for pattern in MODEL_PATTERNS:
-            found += glob.glob(os.path.join(folder, pattern))
-    return sorted(found, key=lambda p: os.path.basename(p).lower())
+            for path in glob.glob(os.path.join(folder, pattern)):
+                found.setdefault(os.path.basename(path).lower(), path)
+    return sorted(found.values(), key=lambda p: os.path.basename(p).lower())
 
 
 def pretty_name(path):

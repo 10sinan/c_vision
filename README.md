@@ -17,9 +17,11 @@ flowchart LR
 
 ## Görüntüler
 
-| Orman | Japon bahçesi | Araba |
+![Orman: ekranı kaplayan sahne](docs/orman.png)
+
+| Forest | Japon bahçesi | Araba |
 |:---:|:---:|:---:|
-| ![Orman](docs/forest.png) | ![Japon bahçesi](docs/japon_bahcesi.png) | ![Araba](docs/araba.png) |
+| ![Forest](docs/forest.png) | ![Japon bahçesi](docs/japon_bahcesi.png) | ![Araba](docs/araba.png) |
 
 ## Kurulum
 

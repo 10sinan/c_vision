@@ -38,7 +38,7 @@ from cvision.scene.model_loader import load_model, model_bounds
 from cvision.scene.off_axis import off_axis_frustum, stereo_eyes, project_to_window, SCREEN_W_CM, SCREEN_H_CM   # varsayılan ekran boyutu
 from cvision.scene.effects import Effects, KIND_NAMES
 from cvision.scene.shadows import Shadows
-from cvision.scene.environment import find_environment, fog_range
+from cvision.scene.environment import find_environment, fog_range, screen_factor
 from cvision.scene.room_grid import wall_segments
 from cvision.scene.view_config import VIEW_DEFAULTS, load_view, save_view
 
@@ -370,7 +370,7 @@ class Renderer:
     def _scale(self):
         """Model birimlerinden cm'ye ölçek (görünüm ayarlarına göre)."""
         if self.env:
-            return self.env.cm_per_unit * self.model_scale
+            return self.env.cm_per_unit * self.model_scale * screen_factor(self.screen_w)
         if self.room:   # odanın içine sığdır
             ex, ey, ez = self._ext
             base = ROOM_FILL * min(self.screen_w / ex, self.screen_h / ey, self.room_depth / ez)
@@ -474,7 +474,8 @@ class Renderer:
         center = self._model_center(s)
         radius = 0.5 * self._diag * s            # dönmeye karşı değişmeyen kapsayıcı küre
         if self.env:
-            center, radius = self.env.shadow_center, self.env.shadow_radius
+            k = screen_factor(self.screen_w)
+            center, radius = tuple(c * k for c in self.env.shadow_center), self.env.shadow_radius * k
         light_dir = np.asarray(KEY_LIGHT_DIR, dtype=float)
         glMatrixMode(GL_MODELVIEW)
         self.sh.bake(key, center, radius, light_dir, lambda: self._model_geometry(s),
@@ -512,7 +513,7 @@ class Renderer:
         # odada derinliği duvarlar verir; sis duvarları karartır
         fog_on = self.env is not None or (look["fog"] > 0.0 and not self.room)
         if self.env:                                    # sis hep açık: ormanın bittiği yeri gizler
-            start, end = fog_range(self.env, eye_z, self.model_scale)
+            start, end = fog_range(self.env, eye_z, self.model_scale * screen_factor(self.screen_w))
             glEnable(GL_FOG)
             glFogi(GL_FOG_MODE, GL_LINEAR)
             glFogfv(GL_FOG_COLOR, (*self.env.horizon, 1.0))

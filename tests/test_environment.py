@@ -2,7 +2,7 @@
 
 import unittest
 
-from cvision.scene.environment import ENVIRONMENTS, find_environment, fog_range
+from cvision.scene.environment import ENVIRONMENTS, find_environment, fog_range, screen_factor
 from cvision.scene.shadows import SHADOW_SIZE
 from cvision.scene.view_config import parse_view
 from cvision.ui.menu import pretty_name
@@ -30,6 +30,10 @@ class EnvironmentTest(unittest.TestCase):
         self.assertTrue(60.0 < start < end)
         start2, end2 = fog_range(env, 60.0, scale=2.0)
         self.assertAlmostEqual(end2 - start2, 2.0 * (end - start))
+
+    def test_scene_grows_with_screen(self):
+        self.assertAlmostEqual(screen_factor(34.5), 1.0)
+        self.assertAlmostEqual(screen_factor(69.0), 2.0)
 
     def test_layouts_are_usable(self):
         for name, env in ENVIRONMENTS.items():
