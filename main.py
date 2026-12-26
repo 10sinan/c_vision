@@ -89,6 +89,7 @@ FACE_LOST_TIMEOUT_S = 1.0     # bu süreden sonra merkeze dönüş başlar
 RETURN_TAU_S = 0.55           # merkeze dönüş zaman sabiti (kare hızından bağımsız)
 REACQUIRE_BLEND_S = 0.25      # yüz geri gelince eski konumdan yenisine yumuşak geçiş süresi
 GAME_STALE_S = 0.3            # ölçüm bundan eskiyse oyun bekler (donmuş konumla böcek yakalanmasın)
+CAMERA_ERROR_S = 8.0          # kamera hatası mesajının ekranda kalma süresi
 STORY_S = 8.0                 # hikâye cümlesinin ekranda kalma süresi
 # Oyunda kilitli tuşlar: görünüm değişirse saklanma yerleri bozulur
 GAME_LOCKED_KEYS = (K_e, K_j, K_n, K_o, K_LEFTBRACKET, K_RIGHTBRACKET, K_l, K_c, K_b, K_u, K_w, K_s, K_a, K_d,
@@ -118,14 +119,21 @@ def main():
     settings, settings_existed = Settings.load(default_aspect=default_aspect)
     renderer.set_screen(*settings.screen_cm())
     models = find_models(MODELS_DIR, ROOT)   # kök: models/ klasöründen önce konmuş dosyalar da görünsün
-    menu_items = models + [NO_MODEL] + ([] if use_mouse else [CALIBRATION_ITEM]) + [SETTINGS_ITEM]
 
     # Kamera menüden ÖNCE başlar: ısınır ve kalibrasyon ekranı hemen canlı görüntü verir.
     tracker = None
+    camera_error = None   # sahne açılınca gösterilir (menü mesaj çizmez)
     if not use_mouse:
         tracker = TrackerThread(HeadTracker(width=FRAME_W, height=FRAME_H, real_ipd_cm=settings.ipd_cm))
         tracker.tracker.focal_length_px = FRAME_W * settings.focal_mult
-        tracker.start()
+        try:
+            tracker.start()
+        except RuntimeError as exc:
+            print(f"[HATA] {exc} Fareyle devam ediliyor.")
+            camera_error = "Kamera açılamadı, fareyle devam ediliyor"
+            tracker.stop()
+            tracker, use_mouse = None, True
+    menu_items = models + [NO_MODEL] + ([] if use_mouse else [CALIBRATION_ITEM]) + [SETTINGS_ITEM]
 
     def calibrate():
         """Kalibrasyon ekranı; sonucu takipçiye uygular. :return: False ise çıkış istendi."""
@@ -182,7 +190,7 @@ def main():
         return True
 
     if model_path is not None:
-        renderer.load_model(model_path)
+        load_or_warn(model_path)
     else:
         # İlk açılışta (ayar dosyası yok) ekran boyutunu soruyoruz
         if not settings_existed and not (open_settings() and menu.show_guide(tracker is not None)):
@@ -263,9 +271,14 @@ def main():
         row("Ekran görüntüsü (F12)", "action", (K_F12,)),
         row("Sahne menüsü", "action", (K_m,)),
         row("Ekran ve göz ayarları", "action", (K_p,)),
-    ] + ([row("Mesafe kalibrasyonu", "action", (K_k,))] if tracker else []) + [
+    ] + ([row("Mesafe kalibrasyonu", "action", (K_k,), enabled=lambda: tracker is not None)] if tracker else []) + [
         row("Varsayılana dön", "action", (K_r,)),
     ])
+    if camera_error:
+        now = time.monotonic()
+        model_error = notice.text(now)   # --model de açılamadıysa iki mesaj birlikte görünsün
+        notice.show(f"{camera_error} | {model_error}" if model_error else camera_error,
+                    now, error=True, duration=CAMERA_ERROR_S)
     running = True
     try:
         while running:
@@ -378,14 +391,21 @@ def main():
             status = "takip"
             filt.tau = [c * smooth for c in FILTER_TAU_S]
 
+            if tracker and tracker.failed:   # kamera koptu: kapanmak yerine fare moduna geç
+                print("[HATA] Kameradan görüntü alınamıyor. Fareyle devam ediliyor.")
+                notice.show("Kameradan görüntü alınamıyor, fareyle devam ediliyor", time.monotonic(),
+                            error=True, duration=CAMERA_ERROR_S)
+                tracker.stop()
+                tracker, use_mouse = None, True
+                menu_items.remove(CALIBRATION_ITEM)
+                filt.reset()   # baştan fareye geçiş hız sanılmasın
+
             if use_mouse:
                 mx, my = pygame.mouse.get_pos()
                 w, h = renderer.size
                 raw = ((mx / w) * 2 - 1, 1 - (my / h) * 2, NEUTRAL_Z_CM)
                 filt.update(raw, time.monotonic())
             else:
-                if tracker.failed:
-                    break
                 # Aynı odak uzaklığı hem Z (derinlik) hem X/Y dönüşümünde kullanılır
                 tracker.tracker.focal_length_px = focal_px
                 pose, stamp, seq = tracker.latest_measurement()
