@@ -35,6 +35,7 @@ class Settings:
     parallax_gain: float = 2.5       # baş hareketi çarpanı: 1 = fiziksel olarak doğru, >1 = güçlendirilmiş etki
     stereo: float = 0.0              # 1 = kırmızı-mavi gözlükle 3B (anaglif), 0 = kapalı
     predict_lead_ms: float = 40.0    # baş hareketini bu kadar ms ileri tahmin et (kamera + ekran gecikmesi)
+    dodge_best: float = 0.0          # kaçma oyununda en yüksek puan
 
     def screen_cm(self):
         """:return: (genişlik, yükseklik) cm; çapraz ve en-boy oranından."""
@@ -55,6 +56,7 @@ class Settings:
         self.parallax_gain = min(max(self.parallax_gain, 0.5), 6.0)
         self.predict_lead_ms = min(max(self.predict_lead_ms, 0.0), 100.0)
         self.stereo = 1.0 if self.stereo >= 0.5 else 0.0
+        self.dodge_best = max(self.dodge_best, 0.0)
         return self
 
     @classmethod

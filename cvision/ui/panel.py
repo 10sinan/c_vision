@@ -188,12 +188,13 @@ class Panel:
 
 class Notice:
     """
-    Ekranın alt ortasında birkaç saniye görünen kısa mesaj (ör. desteklenmeyen dosya, ekran görüntüsü).
-    Süre hesabı (text) saf; yalnızca draw() GL kullanır.
+    Ekranın alt (top=True: üst) ortasında birkaç saniye görünen kısa mesaj (ör. desteklenmeyen dosya,
+    ekran görüntüsü, oyun puanı). Süre ve konum hesabı (text, origin) saf; yalnızca draw() GL kullanır.
     """
     DURATION_S = 4.0
 
-    def __init__(self):
+    def __init__(self, top=False):
+        self._top = top
         self._text = None
         self._until = 0.0
         self._error = False
@@ -207,6 +208,10 @@ class Notice:
     def text(self, now):
         """:return: şu an gösterilecek metin ya da süresi dolduysa None"""
         return self._text if self._text is not None and now < self._until else None
+
+    def origin(self, win_size, w, h):
+        """:return: w x h boyutlu kutunun sol alt köşesi (piksel, y alttan)"""
+        return max(0, (win_size[0] - w) // 2), win_size[1] - h - MARGIN if self._top else 2 * MARGIN
 
     def draw(self, win_size, now):
         text = self.text(now)
@@ -227,5 +232,5 @@ class Notice:
         w, h, data = self._cache
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glWindowPos2d(max(0, (win_size[0] - w) // 2), 2 * MARGIN)
+        glWindowPos2d(*self.origin(win_size, w, h))
         glDrawPixels(w, h, GL_RGBA, GL_UNSIGNED_BYTE, data)

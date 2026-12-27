@@ -68,6 +68,11 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(self._load_raw('{"stereo": 1}').stereo, 1.0)
         self.assertEqual(self._load_raw('{"stereo": 7}').stereo, 1.0)   # 0/1 dışı kırpılır
 
+    def test_dodge_record_default_and_roundtrip(self):
+        self.assertEqual(Settings().dodge_best, 0.0)
+        self.assertEqual(self._load_raw('{"dodge_best": 42}').dodge_best, 42.0)
+        self.assertEqual(self._load_raw('{"dodge_best": -3}').dodge_best, 0.0)
+
     def _load_raw(self, text):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "s.json")
