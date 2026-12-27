@@ -121,6 +121,11 @@ class NoticeTest(unittest.TestCase):
         self.assertEqual(n.text(7.9), "uzun hikâye")
         self.assertIsNone(n.text(8.0))
 
+    def test_position(self):
+        self.assertEqual(P.Notice().origin((800, 600), 200, 40), (300, 2 * P.MARGIN))
+        self.assertEqual(P.Notice(top=True).origin((800, 600), 200, 40), (300, 600 - 40 - P.MARGIN))
+        self.assertEqual(P.Notice().origin((100, 600), 200, 40)[0], 0)   # dar pencerede soldan taşmaz
+
 
 if __name__ == "__main__":
     unittest.main()

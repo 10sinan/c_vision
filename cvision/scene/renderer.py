@@ -66,6 +66,7 @@ KEY_LIGHT_DIR = (0.4, 0.9, 0.5)
 FILL_LIGHT_DIR = (-0.7, -0.3, 0.6)
 FOG_COLOR = (0.03, 0.05, 0.10)
 FIREFLY_COLOR = (0.75, 1.0, 0.35)
+OPEN_STAGE_DEPTH_CM = 60.0   # kaçma oyunu: duvarlı oda yokken toplar ekranın bu kadar arkasından çıkar
 FIREFLY_PATCH_PX = 5      # oyunda ateşböceğinin görünürlüğü bu kadar piksellik karede ölçülür (tek sayı)
 
 
@@ -367,6 +368,12 @@ class Renderer:
     def room_depth(self):
         return self.screen_w * ROOM_DEPTH_RATIO
 
+    def game_stage(self):
+        """Kaçma oyununun alanı: (ekran genişliği, yüksekliği, derinlik, duvarlı oda mı), cm (bkz. DodgeGame)."""
+        if self.model_list is None:      # tel kafes oda
+            return self.screen_w, self.screen_h, ROOM_DEPTH_CM, True
+        return self.screen_w, self.screen_h, self.room_depth if self.in_room else OPEN_STAGE_DEPTH_CM, self.in_room
+
     def _scale(self):
         """Model birimlerinden cm'ye ölçek (görünüm ayarlarına göre)."""
         if self.env:
@@ -589,6 +596,31 @@ class Renderer:
         glDisable(GL_DEPTH_TEST)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
+    def _draw_balls(self, positions, radii, alphas):
+        """Kaçma oyununun ateş topları (DodgeGame.sprites; uzaktan yakına sıralı)."""
+        if not positions:
+            return
+        radii, alphas = np.asarray(radii, np.float32), np.asarray(alphas, np.float32)
+
+        def rgba(color, strength):
+            return np.column_stack((np.tile(np.float32(color), (len(alphas), 1)), alphas * strength))
+
+        # Hale derinlik testi kapalı çizilir: top modelin arkasındayken de geldiği belli olur.
+        # Toplamalı karışım kullanılmaz, açık renkli oda duvarının önünde görünmez olurdu.
+        self._draw_sprites(positions, 1.9 * radii, rgba((1.0, 0.35, 0.05), 0.45), soft=True)
+        glEnable(GL_DEPTH_TEST)
+        glDepthMask(GL_FALSE)
+        self._draw_sprites(positions, radii, rgba((1.0, 0.42, 0.06), 0.95))
+        self._draw_sprites(positions, 0.9 * radii, rgba((1.0, 0.93, 0.55), 1.0), soft=True)
+        glDepthMask(_GL_TRUE)
+        glDisable(GL_DEPTH_TEST)
+
+    def _draw_flash(self, strength):
+        """Vurulma kızarması: ekran düzleminde, pencereyi tam kaplayan yarı saydam dörtgen."""
+        x, y = self.screen_w / 2.0, self.screen_h / 2.0
+        _draw_arrays(GL_QUADS, [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)],
+                     np.tile(np.float32((0.9, 0.05, 0.02, 0.5 * strength)), (4, 1)))
+
     def _draw_effects(self):
         """
         Ekranın önünde süzülen yapraklar ve sahnedeki toz. Clip düzlemi KAPALI çizilir
@@ -618,7 +650,7 @@ class Renderer:
             n = 32
             ax = (np.arange(n) + 0.5) / n * 2 - 1
             rad = np.hypot(*np.meshgrid(ax, ax))
-            alpha = np.clip(1 - rad, 0, 1) ** 2 if soft else np.clip((1 - rad) / 0.3, 0, 1)
+            alpha = np.clip(1 - rad, 0, 1) ** 2 if soft else np.clip((0.96 - rad) / 0.3, 0, 1)   # 0.96: dörtgenin kenarı tam saydam, büyük topta dikiş görünmesin
             img = np.full((n, n, 4), 255, np.uint8)
             img[:, :, 3] = (alpha * 255).astype(np.uint8)
             tex = glGenTextures(1)
@@ -634,12 +666,13 @@ class Renderer:
         Yuvarlak parçacıkları ekrana paralel dokulu dörtgenler olarak çizer (kamera hiç dönmediği için
         XY düzlemindeki dörtgen her zaman kullanıcıya bakar). Boyut cm cinsindendir -> perspektif doğal.
         GL_POINT_SMOOTH kullanılmaz: bu makinedeki sürücüde (radeonsi) yumuşak noktalar hiç çizilmiyor.
-        rgba: tek renk (4,) ya da parçacık başına (N, 4).
+        radius_cm: tek sayı ya da parçacık başına (N,). rgba: tek renk (4,) ya da parçacık başına (N, 4).
         """
         n = len(positions)
         corners = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], np.float32)
         verts = np.repeat(np.asarray(positions, np.float32), 4, axis=0)
-        verts[:, :2] += np.tile(corners, (n, 1)) * radius_cm
+        radius = np.repeat(np.broadcast_to(np.asarray(radius_cm, np.float32), (n,)), 4)
+        verts[:, :2] += np.tile(corners, (n, 1)) * radius[:, None]
         uvs = np.tile((corners + 1) / 2, (n, 1))
         colors = np.repeat(np.broadcast_to(np.asarray(rgba, np.float32), (n, 4)), 4, axis=0)
         glEnable(GL_TEXTURE_2D)
@@ -675,13 +708,15 @@ class Renderer:
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         glDepthMask(_GL_TRUE)
 
-    def draw(self, eye, dt=0.0, present=True, stereo_ipd_cm=None, light=1.0, firefly=None):
+    def draw(self, eye, dt=0.0, present=True, stereo_ipd_cm=None, light=1.0, firefly=None,
+             balls=None, flash=0.0):
         """
         eye: ekran merkezine göre (ex, ey, ez) cm. present=False: ekrana basmaz (grab_frame için).
         stereo_ipd_cm verilirse kırmızı-mavi 3B: sahne iki kez çizilir, sol göz (eye - ipd/2)
         yalnızca kırmızı kanala, sağ göz (eye + ipd/2) yeşil+mavi kanallara.
         light: model ışığı çarpanı (oyunda karartma). firefly: oyundaki hedef (FireflyGame.marker) ya da
         None; görünüp görünmediği firefly_visible'a yazılır.
+        balls: kaçma oyununun topları (DodgeGame.sprites) ya da None. flash: vurulma kızarması 0..1.
         """
         self.angle += 25.0 * dt
         if self.model_list is not None:
@@ -695,18 +730,18 @@ class Renderer:
         if stereo_ipd_cm:
             left, right = stereo_eyes(eye, stereo_ipd_cm)
             glColorMask(_GL_TRUE, GL_FALSE, GL_FALSE, _GL_TRUE)
-            self._draw_scene(left, light, firefly, measure=False)   # görünürlük sağ gözden ölçülür
+            self._draw_scene(left, light, firefly, balls, flash, measure=False)   # görünürlük sağ gözden ölçülür
             glClear(GL_DEPTH_BUFFER_BIT)
             glColorMask(GL_FALSE, _GL_TRUE, _GL_TRUE, _GL_TRUE)
-            self._draw_scene(right, light, firefly)
+            self._draw_scene(right, light, firefly, balls, flash)
             glColorMask(_GL_TRUE, _GL_TRUE, _GL_TRUE, _GL_TRUE)
         else:
-            self._draw_scene(eye, light, firefly)
+            self._draw_scene(eye, light, firefly, balls, flash)
 
         if present:
             pygame.display.flip()
 
-    def _draw_scene(self, eye, light=1.0, firefly=None, measure=True):
+    def _draw_scene(self, eye, light=1.0, firefly=None, balls=None, flash=0.0, measure=True):
         """Sahneyi tek bir göz konumundan çizer (temizleme ve ekrana basma draw()'da)."""
         l, r, b, t, n, f = off_axis_frustum(eye, NEAR, FAR, self.screen_w, self.screen_h)
         glMatrixMode(GL_PROJECTION)
@@ -737,6 +772,10 @@ class Renderer:
             glRotatef(self.angle, 0.3, 1.0, 0.0)
             _draw_cube((0.0, 0.0, 0.0), 8.0)
             glPopMatrix()
+        if balls is not None:
+            self._draw_balls(*balls)
+        if flash > 0.0:
+            self._draw_flash(flash)
 
     def grab_frame(self):
         """

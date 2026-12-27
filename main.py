@@ -16,6 +16,7 @@ Tuşlar:
   R              Kalibrasyonu (ve model görünümünü) varsayılana döndür
 
   Y              "Kayıp Ateşböcekleri" oyununu başlat/bitir (yalnızca forest.glb açıkken)
+  X / Z          Kaçma oyunu: rekor turu / 30 saniyelik gösteri turu; başlat/bitir (her sahnede)
   M              Sahne seçim menüsüne dön
   P              Ayarlar (ekran boyutu, kamera konumu, göz mesafesi)
   K              Mesafe kalibrasyonu (kamera varken)
@@ -54,7 +55,7 @@ from pygame.locals import (QUIT, KEYDOWN, VIDEORESIZE, DROPFILE, K_F12, K_ESCAPE
                            K_LEFT, K_RIGHT, K_UP, K_DOWN, K_r, K_MINUS, K_PLUS,
                            K_EQUALS, K_KP_MINUS, K_KP_PLUS, K_l, K_c, K_PAGEUP,
                            K_PAGEDOWN, K_w, K_s, K_a, K_d, K_t, K_g, K_m, K_p, K_k, K_v, K_e, K_LEFTBRACKET, K_RIGHTBRACKET, K_o, K_j,
-                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, K_3, K_y, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
+                           K_TAB, K_n, K_b, K_u, K_COMMA, K_PERIOD, K_9, K_0, K_3, K_y, K_x, K_z, KMOD_SHIFT, MOUSEBUTTONDOWN, MOUSEWHEEL)
 
 from cvision.paths import MODELS_DIR, ROOT
 from cvision.tracking.head_tracker import HeadTracker
@@ -73,6 +74,8 @@ from cvision.ui.panel import Panel, Row, Notice
 from cvision.scene.model_loader import is_supported_model, unsupported_message
 from cvision.output.screenshot import save_screenshot
 from cvision.game import FireflyGame, GAME_VIEW, STORY, is_game_model
+from cvision.dodge import DodgeGame, RECORD, SHOW, HIT, NEAR_MISS, status_text, end_text
+from cvision.output import sound
 
 FRAME_W, FRAME_H = 640, 480
 # Filtre hafızası (sn), bileşen başına (x_n, y_n, z_cm); büyük = daha pürüzsüz, daha gecikmeli.
@@ -89,7 +92,7 @@ FACE_LOST_TIMEOUT_S = 1.0     # bu süreden sonra merkeze dönüş başlar
 RETURN_TAU_S = 0.55           # merkeze dönüş zaman sabiti (kare hızından bağımsız)
 REACQUIRE_BLEND_S = 0.25      # yüz geri gelince eski konumdan yenisine yumuşak geçiş süresi
 GAME_STALE_S = 0.3            # ölçüm bundan eskiyse oyun bekler (donmuş konumla böcek yakalanmasın)
-STORY_S = 8.0                 # hikâye cümlesinin ekranda kalma süresi
+STORY_S = 8.0                 # hikâye cümlesinin ve oyun sonucunun ekranda kalma süresi
 # Oyunda kilitli tuşlar: görünüm değişirse saklanma yerleri bozulur
 GAME_LOCKED_KEYS = (K_e, K_j, K_n, K_o, K_LEFTBRACKET, K_RIGHTBRACKET, K_l, K_c, K_b, K_u, K_w, K_s, K_a, K_d,
                     K_t, K_g, K_PAGEUP, K_PAGEDOWN, K_r)
@@ -110,6 +113,10 @@ def main():
     renderer = Renderer()
     menu = Menu(renderer)
     notice = Notice()   # ekranın altında kısa süreli mesaj
+    score_text = Notice(top=True)   # kaçma oyununda puan ve can/süre
+    sounds = sound.Sounds()
+    game = None         # açık ateşböceği oyunu (FireflyGame) ya da None
+    dodge = None        # açık kaçma oyunu (DodgeGame) ya da None
     try:   # ayar dosyası yokken en-boy oranı için masaüstü çözünürlüğünü kullan
         dw, dh = pygame.display.get_desktop_sizes()[0]
         default_aspect = ASPECT_PRESETS[nearest_aspect_index(dw / dh)][1]
@@ -147,10 +154,32 @@ def main():
             tracker.tracker.real_ipd_cm = settings.ipd_cm
         return ok
 
+    def end_dodge():
+        """Kaçma oyununu kapatır (yoksa bir şey yapmaz), sonucu gösterir ve yeni rekoru kaydeder."""
+        nonlocal dodge
+        if dodge is None:
+            return
+        ended, dodge = dodge, None
+        record = ended.mode is RECORD and ended.score > settings.dodge_best
+        notice.show(end_text(ended, settings.dodge_best), time.monotonic(), duration=STORY_S)
+        if record:
+            settings.dodge_best = float(ended.score)
+            try:
+                settings.save()
+            except OSError as exc:
+                print("[HATA] Rekor kaydedilemedi:", exc)
+
+    def before_screen():
+        """Ana döngüyü bekleten bir ekran (menü, ayarlar, kalibrasyon, yükleme) açılmadan önce çağrılır."""
+        sounds.wind(False)
+        if dodge:
+            dodge.clear_air()   # dönüşte havada kalmış top vurmasın
+
     def load_or_warn(path):
         """Modeli yükler; dosya bozuksa çökmeden modelsiz moda döner ve ekranda uyarı gösterir."""
         nonlocal game
         game = None    # load_model oyun görünümünü de kapatır
+        end_dodge()
         try:
             renderer.load_model(path)
         except Exception as exc:
@@ -215,7 +244,7 @@ def main():
     recorder = Recorder()
     last_saved = None     # son kaydedilen video yolu (başlıkta gösterilir)
     eye = (0.0, cam_offset, NEUTRAL_Z_CM)
-    game = None           # açık oyun (FireflyGame) ya da None
+    head = eye            # başın gerçek konumu; eye bunun hareket gücüyle büyütülmüş halidir
     shot_requested = False   # F12: kare bir sonraki çizimde, panel çizilmeden önce kaydedilir
 
     # Ayar paneli: her satır ilgili klavye tuşunu "basar", böylece tuşlarla tek bir kod yolu paylaşılır.
@@ -235,7 +264,11 @@ def main():
 
     panel = Panel([
         row("Oyun: Kayıp Ateşböcekleri", "toggle", (K_y,), lambda: game is not None,
-            lambda: is_game_model(renderer.model_path)),
+            lambda: is_game_model(renderer.model_path) and dodge is None),
+        row("Oyun: Kaçma (rekor)", "toggle", (K_x,), lambda: dodge is not None and dodge.mode is RECORD,
+            lambda: game is None),
+        row("Oyun: Kaçma (30 sn gösteri)", "toggle", (K_z,), lambda: dodge is not None and dodge.mode is SHOW,
+            lambda: game is None),
         row("Işık görünümü", "step", (K_o, K_o, KMOD_SHIFT), lambda: LOOKS[renderer.look]["name"], has_model),
         row("Gölgeler", "toggle", (K_j,), lambda: renderer.shadows,
             lambda: has_model() and renderer.sh.available),
@@ -278,6 +311,7 @@ def main():
                 elif e.type == DROPFILE:
                     # Sürükle-bırak: dosya kopyalanmadan bulunduğu yerden açılır
                     if is_supported_model(e.file):
+                        before_screen()
                         menu.show_loading(e.file)
                         load_or_warn(e.file)
                         clock.tick()   # yükleme süresi dt'ye eklenmesin
@@ -299,12 +333,24 @@ def main():
                             game = None
                             renderer.end_game_view()
                             notice.show("Oyun kapandı", time.monotonic())
+                        elif dodge:
+                            notice.show("Önce kaçma oyununu bitir (X ya da Z)", time.monotonic())
                         elif is_game_model(renderer.model_path):
                             game = FireflyGame()
                             renderer.begin_game_view(GAME_VIEW)
                             notice.show(STORY[0], time.monotonic(), duration=STORY_S)
                         else:
                             notice.show("Oyun için önce \"Forest\" sahnesini aç", time.monotonic())
+                    elif k in (K_x, K_z):
+                        mode = RECORD if k == K_x else SHOW
+                        if game:
+                            notice.show("Önce ateşböceği oyununu bitir (Y)", time.monotonic())
+                        elif dodge and dodge.mode is mode:
+                            end_dodge()
+                        else:
+                            end_dodge()     # öbür tur açıksa sonucu kaydedilir
+                            dodge = DodgeGame(mode)
+                            notice.show(mode.intro, time.monotonic())
                     elif k == K_TAB: panel.open = not panel.open
                     elif k == K_f: pygame.display.toggle_fullscreen()
                     elif k == K_h: hud = not hud
@@ -323,6 +369,7 @@ def main():
                     elif k == K_0: settings.predict_lead_ms = min(100.0, settings.predict_lead_ms + 10.0)
                     elif k == K_9: settings.predict_lead_ms = max(0.0, settings.predict_lead_ms - 10.0)
                     elif k == K_p:
+                        before_screen()
                         if not open_settings():
                             running = False
                         cam_offset = settings.cam_offset_y_cm()
@@ -347,11 +394,13 @@ def main():
                             print("[KAYIT] Başladı:", recorder.start())
                             last_saved = None
                     elif k == K_k and tracker:
+                        before_screen()
                         if not calibrate():
                             running = False
                         focal_mult = settings.focal_mult
                         clock.tick()
                     elif k == K_m:
+                        before_screen()
                         if not pick_and_load(renderer.model_path):
                             running = False
                         clock.tick()   # menüde geçen süre dt'ye eklenmesin
@@ -375,6 +424,7 @@ def main():
                         renderer.reset_view()
 
             focal_px = FRAME_W * focal_mult
+            eye_gain = 1.0 if use_mouse else gain    # fare zaten tüm aralığı gezer
             status = "takip"
             filt.tau = [c * smooth for c in FILTER_TAU_S]
 
@@ -432,17 +482,33 @@ def main():
                         else:
                             target = blend(blend_from, target, k)
                     shown = decay_toward(shown or target, target, dt, SHOW_TAU_S)
-                eye = amplify_eye(head_to_eye_cm(*shown, FRAME_W, FRAME_H, focal_px, cam_offset),
-                                  1.0 if use_mouse else gain, cam_offset)   # fare zaten tüm aralığı gezer
+                head = head_to_eye_cm(*shown, FRAME_W, FRAME_H, focal_px, cam_offset)
+                eye = amplify_eye(head, eye_gain, cam_offset)
+
+            fresh = use_mouse or time.monotonic() - last_ok_t <= GAME_STALE_S
+            sounds.wind(game is not None or dodge is not None)
+            if dodge:
+                for kind, side in dodge.update(dt, head, fresh, eye_gain, cam_offset, renderer.game_stage()):
+                    if kind == HIT:
+                        sounds.play(sound.HIT)
+                        continue
+                    sounds.play(sound.WHOOSH, side)
+                    if kind == NEAR_MISS:
+                        sounds.play(sound.NEAR, side)
+                score_text.show(status_text(dodge, settings.dodge_best), time.monotonic(), duration=0.5)
 
             renderer.draw(eye, dt, present=False,
                           stereo_ipd_cm=settings.ipd_cm if settings.stereo >= 0.5 else None,
-                          light=game.light if game else 1.0, firefly=game.marker(eye[0]) if game else None)
+                          light=game.light if game else 1.0, firefly=game.marker(eye[0]) if game else None,
+                          balls=dodge.sprites(eye_gain, cam_offset) if dodge else None,
+                          flash=dodge.flash if dodge else 0.0)
+            if dodge and dodge.done and dodge.flash <= 0.0:   # son vuruşun kızarması görünsün
+                end_dodge()
             if game:
-                fresh = use_mouse or time.monotonic() - last_ok_t <= GAME_STALE_S
                 story = game.update(dt, renderer.firefly_visible, fresh)
                 if story:
                     notice.show(story, time.monotonic(), duration=STORY_S)
+                    sounds.play(sound.CATCH)
             if recorder.active:
                 # Kare, ekrana basılmadan ve panel çizilmeden ÖNCE okunur (flip sonrası arka tampon
                 # tanımsız; panel videoya girmesin)
@@ -462,6 +528,8 @@ def main():
                     notice.show("Ekran görüntüsü kaydedilemedi", time.monotonic(), error=True)
             panel.draw(renderer.size, pygame.mouse.get_pos())
             notice.draw(renderer.size, time.monotonic())
+            if dodge:
+                score_text.draw(renderer.size, time.monotonic())
             pygame.display.flip()
 
             if hud and time.monotonic() - caption_t >= HUD_INTERVAL_S:
@@ -474,6 +542,7 @@ def main():
                     f"Parallaks | {clock.get_fps():.0f} FPS | {status} | {trk}"
                     f"Z={eye[2]:.0f}cm | f={focal_mult:.2f} off={cam_offset:.1f} yum={smooth:.2f}{rec}")
     finally:
+        end_dodge()     # çıkarken süren turun rekoru da kaydedilsin
         shutdown(recorder, renderer, settings, gain, tracker)
 
 

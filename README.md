@@ -50,6 +50,7 @@ modelini GLB olarak indir (ücretsiz Sketchfab üyeliği ister) ve adını deği
 |---|---|
 | `Tab` | Ayar paneli |
 | `Y` | "Kayıp Ateşböcekleri" oyunu ("Forest" sahnesinde) |
+| `X` / `Z` | Kaçma oyunu: rekor turu / 30 saniyelik gösteri turu (her sahnede) |
 | `M` | Sahne menüsü |
 | `W` `A` `S` `D` | Yaklaştır / döndür |
 | `J` | Gölgeler |
@@ -80,8 +81,9 @@ Tam liste: [`main.py`](main.py) başındaki açıklama.
 | **`cvision/ui/`** | **Ekranlar** |
 | `menu.py` · `thumbnails.py` | Sahne menüsü · menü küçük resimleri |
 | `panel.py` · `calibration.py` | Ayar paneli · mesafe kalibrasyonu |
-| **`cvision/output/`** | **Kayıt:** `recorder.py` (video), `screenshot.py` (ekran görüntüsü) |
+| **`cvision/output/`** | **Kayıt:** `recorder.py` (video), `screenshot.py` (ekran görüntüsü) · `sound.py` (oyun sesleri) |
 | `cvision/game.py` | Ateşböceği oyununun kuralları ve hikâyesi |
+| `cvision/dodge.py` | Kaçma oyununun kuralları |
 | `cvision/settings.py` · `paths.py` | Genel ayarlar · proje klasörleri |
 | `models/` | 3B modellerin konduğu klasör (içindekiler repoda yok) |
 | `assets/` | Yüz tanıma dosyası |
